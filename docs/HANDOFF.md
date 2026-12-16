@@ -307,7 +307,7 @@ last Windows run, so step 6 is not optional.
    workspace links break.
 3. **Run the installer**: `npm run install-cc`. It asks which apps and local-vs-shared, then
    links the CEP panel (junction + `PlayerDebugMode` for CSXS 11–14), writes Media Encoder's
-   `ame_webservice_config.ini` beside the exe in Program Files (one UAC prompt), opens or
+   `ame_webservice_config.ini` beside the exe in Program Files (one UAC prompt per installed year), opens or
    closes the firewall port, prints the UXP panel paths, and offers to register the server
    with Claude Code.
 4. **Do not copy `~/.brainferno-mcp-bridge/config.json` from the Mac.** Two keys in it are

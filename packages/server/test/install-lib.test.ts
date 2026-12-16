@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { INSTALLABLE_APPS, parseApps } from "../src/config.js";
-import { appsNeed, carryEnv, checkIllustratorKey, envFromMcpGet, extractIllustratorKey, extractIllustratorUrl, finderCopyScript, findIllustratorApps, firewallCommands, mcpAddCommands, mergeUserConfig, parseClients, pickApps, platformPaths, registrationPlans, rewriteAmeIni, AME_INI_SEED } from "../src/install/lib.js";
+import { ameIniTargets, appsNeed, carryEnv, checkIllustratorKey, defaultInstallMode, envFromMcpGet, extractIllustratorKey, extractIllustratorUrl, finderCopyScript, findIllustratorApps, firewallCommands, mcpAddCommands, mcpEntryExists, mergeUserConfig, parseClients, pickApps, platformPaths, registerWithClient, registrationPlans, resolvePanelsDir, rewriteAmeIni, AME_INI_SEED } from "../src/install/lib.js";
 
 describe("installer: Illustrator key", () => {
   it("accepts a bare key or the whole claude mcp add line", () => {
@@ -149,13 +149,16 @@ describe("installer pieces", () => {
     expect(claude.lookups).toContainEqual(["claude", "mcp", "get", "brainferno"]);
     expect(claude.lookups).toContainEqual(["claude", "mcp", "get", "brainferno-adobe-bridge"]);
     const { add, carried, dropped } = carryEnv(claude, { BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS: "after_effects", OTHER_VAR: "1" });
-    expect(add).toEqual(["claude", "mcp", "add", "--scope", "user", "-e", "BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS=after_effects", "brainferno-adobe-bridge", "--", "node", "C:/x/index.js"]);
+    // The env goes after the name: `claude mcp add` (2.1.348) reads every argument after `-e` as
+    // another KEY=value until the next flag, so `-e K=V <name>` fails with "Invalid environment
+    // variable format: <name>" and nothing is registered (seen live on macOS, 2026-12-15).
+    expect(add).toEqual(["claude", "mcp", "add", "--scope", "user", "brainferno-adobe-bridge", "-e", "BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS=after_effects", "--", "node", "C:/x/index.js"]);
     expect(carried).toEqual(["BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS"]);
     expect(dropped).toEqual(["OTHER_VAR"]);
     expect(carryEnv(claude, {}).add).toEqual(claude.add);
     // A value the Windows shell could read is not passed through it.
     expect(carryEnv(claude, { BRAINFERNO_MCP_X: "a&b", BRAINFERNO_MCP_Y: "after_effects,photoshop" })).toEqual({
-      add: ["claude", "mcp", "add", "--scope", "user", "-e", "BRAINFERNO_MCP_Y=after_effects,photoshop", "brainferno-adobe-bridge", "--", "node", "C:/x/index.js"],
+      add: ["claude", "mcp", "add", "--scope", "user", "brainferno-adobe-bridge", "-e", "BRAINFERNO_MCP_Y=after_effects,photoshop", "--", "node", "C:/x/index.js"],
       carried: ["BRAINFERNO_MCP_Y"],
       dropped: ["BRAINFERNO_MCP_X"],
     });
@@ -249,5 +252,133 @@ describe("installer: which Illustrator the os-script lane drives", () => {
     expect(pinned.illustratorApp).toBe("com.adobe.illustratorBeta");
     expect(mergeUserConfig(pinned, "local", { illustratorApp: null }).illustratorApp).toBeUndefined();
     expect(mergeUserConfig(pinned, "local", {}).illustratorApp).toBe("com.adobe.illustratorBeta");
+  });
+});
+
+describe("installer: the lessons of the 2027 update (2026-12-15)", () => {
+  it("tells a registered Claude Code entry from a missing one by `claude mcp get`", () => {
+    // Present: exit 0 and the entry's heading. Missing: exit 1, "No MCP server named …".
+    expect(mcpEntryExists(0, "brainferno-adobe-bridge:\n  Scope: User config\n  Type: stdio\n", "brainferno-adobe-bridge")).toBe(true);
+    expect(mcpEntryExists(1, 'No MCP server named "brainferno-adobe-bridge". Run `claude mcp add` to add one.', "brainferno-adobe-bridge")).toBe(false);
+    // A 0 exit with the wrong text (some other output) is not a registration either.
+    expect(mcpEntryExists(0, "something else", "brainferno-adobe-bridge")).toBe(false);
+  });
+
+  it("prefers the workspace panels in a git checkout over a stale prepack copy", () => {
+    // A checkout has packages/panel-cep beside packages/server; `npm pack` may have left a
+    // gitignored packages/server/panels/ behind from an older version, which must not win.
+    // Paths are built with the host's `join`, like the function does, so the test holds on Windows too.
+    const repo = join(tmpdir(), "repo", "packages");
+    const checkout = new Set([join(repo, "panel-cep", "CSXS", "manifest.xml"), join(repo, "server", "panels")]);
+    expect(resolvePanelsDir(join(repo, "server"), (p) => checkout.has(p))).toBe(repo);
+    // The stale copy alone (no workspace panel) is not what makes it a checkout.
+    expect(resolvePanelsDir(join(repo, "server"), (p) => p === join(repo, "server", "panels"))).toBe(join(repo, "server", "panels"));
+    // Installed from npm: only the panels/ copy inside the package exists.
+    const pkg = join(tmpdir(), "node_modules", "brainferno-mcp-bridge");
+    expect(resolvePanelsDir(pkg, (p) => p === join(pkg, "panels"))).toBe(join(pkg, "panels"));
+    // Neither: fall back to the sibling folder, as before (the CEP step then reports the missing panel).
+    expect(resolvePanelsDir(join(tmpdir(), "x", "server"), () => false)).toBe(join(tmpdir(), "x"));
+  });
+
+  it("writes the Media Encoder ini for every installed year, not just the first one found", () => {
+    const m = platformPaths("darwin", "/Users/x");
+    const mac = new Set([
+      "/Applications/Adobe Media Encoder 2027/Adobe Media Encoder 2027.app/Contents/Resources",
+      "/Applications/Adobe Media Encoder 2026/Adobe Media Encoder 2026.app/Contents/Resources",
+      "/Applications/Adobe Media Encoder 2026/Adobe Media Encoder 2026.app/Contents/Resources/ame_webservice_config.ini",
+    ]);
+    // 2027 is installed with no ini (Adobe ships none on macOS): seed it. 2026 has one: rewrite it.
+    expect(ameIniTargets(m.ameIniCandidates, "darwin", (p) => mac.has(p))).toEqual([
+      { ini: m.ameIniCandidates[0], exists: false },
+      { ini: m.ameIniCandidates[1], exists: true },
+    ]);
+    // Windows: Adobe ships the ini beside the exe, so only an existing ini is a target.
+    const w = platformPaths("win32", "C:\\Users\\x", "C:\\Users\\x\\AppData\\Roaming");
+    const win = new Set([w.ameIniCandidates[0]!.replace(/\\ame_webservice_config\.ini$/, ""), w.ameIniCandidates[1]!.replace(/\\ame_webservice_config\.ini$/, ""), w.ameIniCandidates[1]!]);
+    expect(ameIniTargets(w.ameIniCandidates, "win32", (p) => win.has(p))).toEqual([{ ini: w.ameIniCandidates[1], exists: true }]);
+    expect(ameIniTargets(m.ameIniCandidates, "darwin", () => false)).toEqual([]);
+  });
+
+  it("defaults the local-or-shared question to the mode the config already has", () => {
+    // A re-run to paste a new Illustrator key must not switch shared mode off by default.
+    expect(defaultInstallMode({})).toBe("local");
+    expect(defaultInstallMode({ illustratorKey: "k" })).toBe("local");
+    expect(defaultInstallMode({ httpPort: 7898, httpHost: "0.0.0.0", httpToken: "t" })).toBe("shared");
+    expect(defaultInstallMode({ httpToken: "t" })).toBe("shared");
+  });
+});
+
+describe("installer: the registration sequence, step by step", () => {
+  const claude = registrationPlans({ mode: "local", distIndex: "C:/x/index.js", port: 7898, token: "", addresses: [], clients: ["claude"] })[0]!;
+  const OLD_ENTRY = "brainferno-adobe-bridge:\n  Scope: User config\n  Type: stdio\n  Command: node\n  Args: C:/x/index.js\n  Environment:\n    BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS=after_effects\n";
+  const MISSING = (name: string) => `No MCP server named "${name}". Run \`claude mcp add\` to add one.`;
+  /** A fake `claude` CLI: `get` answers from `entries`, `add` and `remove` change them, unless `addFails` says no. */
+  function fakeCli(entries: Record<string, string>, addFails: (argv: string[]) => string | null = () => null) {
+    const calls: string[][] = [];
+    const run = (argv: string[]) => {
+      calls.push(argv);
+      const [, , verb] = argv;
+      const name = argv[argv.length - 1]!;
+      if (verb === "get") return name in entries ? { code: 0, out: entries[name]! } : { code: 1, out: MISSING(name) };
+      if (verb === "remove") {
+        if (!(name in entries)) return { code: 1, out: `No MCP server named "${name}" in ${argv[4]} scope` };
+        delete entries[name];
+        return { code: 0, out: `Removed MCP server ${name} from user config` };
+      }
+      if (verb === "add") {
+        const refusal = addFails(argv);
+        if (refusal) return { code: 1, out: refusal };
+        const added = argv[argv.indexOf("user") + 1]!;
+        if (added in entries) return { code: 1, out: `MCP server ${added} already exists in user config` };
+        const env = argv.filter((a, i) => argv[i - 1] === "-e").map((a) => `    ${a}`).join("\n");
+        entries[added] = `${added}:\n  Scope: User config\n  Type: stdio\n${env ? `  Environment:\n${env}\n` : ""}`;
+        return { code: 0, out: `Added stdio MCP server ${added}` };
+      }
+      return { code: 1, out: `unknown ${argv.join(" ")}` };
+    };
+    return { run, calls, entries };
+  }
+
+  it("replaces the old entry and keeps its env when every step works", () => {
+    const cli = fakeCli({ "brainferno-adobe-bridge": OLD_ENTRY });
+    const r = registerWithClient(claude, cli.run);
+    expect(r).toMatchObject({ registered: true, carried: ["BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS"], kept: ["BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS"], dropped: [] });
+    expect(cli.entries["brainferno-adobe-bridge"]).toContain("BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS=after_effects");
+    // Lookups (three names), removals (three names in two scopes), one add, then the check.
+    expect(cli.calls.map((c) => c[2])).toEqual([...Array(3).fill("get"), ...Array(6).fill("remove"), "add", "get"]);
+    expect(cli.calls.at(-1)).toEqual(["claude", "mcp", "get", "brainferno-adobe-bridge"]);
+  });
+
+  it("registers without the env when the add with it fails, and says which env to add back", () => {
+    // What 2.1.348 did with `-e K=V <name>`: the old entry is gone by then, so a plain add follows.
+    const cli = fakeCli({ "brainferno-adobe-bridge": OLD_ENTRY }, (argv) => (argv.includes("-e") ? "Invalid environment variable format: brainferno-adobe-bridge" : null));
+    const r = registerWithClient(claude, cli.run);
+    expect(r).toMatchObject({ registered: true, carried: ["BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS"], kept: [] });
+    expect(r.detail).toContain("Invalid environment variable format");
+    expect(cli.entries["brainferno-adobe-bridge"]).not.toContain("BRAINFERNO_MCP");
+    expect(cli.calls.filter((c) => c[2] === "add")).toHaveLength(2);
+  });
+
+  it("does not call it registered when `claude mcp get` finds nothing after the add", () => {
+    const cli = fakeCli({});
+    // An add that says yes but leaves nothing behind.
+    const run = (argv: string[]) => (argv[2] === "add" ? { code: 0, out: "Added stdio MCP server brainferno-adobe-bridge" } : cli.run(argv));
+    const r = registerWithClient(claude, run);
+    expect(r.registered).toBe(false);
+    expect(r.detail).toContain("No MCP server named");
+  });
+
+  it("reports a failed add as not registered, with the CLI's first line", () => {
+    const cli = fakeCli({}, () => "claude: command failed\nmore detail");
+    const r = registerWithClient(claude, cli.run);
+    expect(r).toMatchObject({ registered: false, detail: "claude: command failed", carried: [], kept: [] });
+  });
+
+  it("skips the `get` check for clients without one (Codex, Gemini)", () => {
+    const codex = registrationPlans({ mode: "local", distIndex: "i", port: 1, token: "", addresses: [], clients: ["codex"] })[0]!;
+    const calls: string[][] = [];
+    const r = registerWithClient(codex, (argv) => { calls.push(argv); return { code: 0, out: "" }; });
+    expect(r.registered).toBe(true);
+    expect(calls.some((c) => c[2] === "get")).toBe(false);
   });
 });

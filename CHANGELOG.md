@@ -26,6 +26,25 @@
   server now binds the shared port first and stops before it changes anything, and its
   message names the server that holds the port and says what to do. A server that stops
   for another reason after it started its panel hub removes its own handshake file.
+- The installer could leave Claude Code with no registration at all. It removes the old entry
+  before it adds the new one, and the add failed whenever the old entry carried env such as
+  `BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS`: Claude Code's `claude mcp add` reads every argument after
+  `-e` as another `KEY=value`, so with the env before the server name the name was read as a
+  broken variable. The env now follows the name. The installer also checks the entry with
+  `claude mcp get` before it says "registered", retries without the env when the add with it
+  fails (and says which variables to add back), and repeats every warning at the end of the run,
+  where a failed step cannot scroll away.
+- In a git checkout the installer linked the CEP panel to a stale, gitignored
+  `packages/server/panels/` copy left by `npm pack` whenever that folder existed, so After Effects
+  and Audition loaded a panel from an older version. The workspace panel beside the server
+  package now wins; the packaged copy is used only when there is no checkout.
+- The installer wrote Media Encoder's `ame_webservice_config.ini` for the first year it found an
+  ini for, so on a Mac with two years installed the newest year, the one the bridge drives, got
+  none and `ame_server` failed. It now writes one for every installed year.
+- A re-run of the installer defaulted the "only this computer / shared on my network" question
+  to local, so a run made to paste a new Illustrator key turned shared mode off without saying
+  so. Enter (and `--yes`) now keep the mode the config already has, and a run that does turn
+  shared mode off says so.
 
 ## v0.3.4 — 2026-11-04
 
