@@ -482,3 +482,53 @@ export function carryEnv(plan: ClientPlan, env: Record<string, string>): { add: 
   const flags = carried.flatMap((k) => ["-e", `${k}=${env[k]}`]);
   return { add: [...plan.add.slice(0, after), ...flags, ...plan.add.slice(after)], carried, dropped };
 }
+
+export type CliRunner = (argv: string[]) => { code: number; out: string };
+
+export interface RegisterResult {
+  /** The client agrees the entry is there (Claude Code: `claude mcp get` found it). */
+  registered: boolean;
+  /** `BRAINFERNO_MCP_*` names read from the old entry. */
+  carried: string[];
+  /** The carried names the new entry actually has (empty after a retry without them). */
+  kept: string[];
+  /** Old-entry env not carried (not ours, or shell-unsafe). */
+  dropped: string[];
+  /** Whether a removal retired an entry (so hand-added env of a non-Claude client is gone). */
+  removed: boolean;
+  /** The CLI's first line of the failure that mattered, or "". */
+  detail: string;
+}
+
+/**
+ * One client's registration, in order: read the entries about to go (so hand-added env moves
+ * over), retire them, add the new entry, then ask the client whether it is really there. The old
+ * entry is gone once the add runs, so an add that fails with the carried env is retried without
+ * it rather than leave the client with nothing (the env then has to be added back by hand). The
+ * 2026-12-15 run lost its registration this way and the installer said "registered" to nobody.
+ */
+export function registerWithClient(plan: ClientPlan, run: CliRunner): RegisterResult {
+  const firstLine = (out: string) => out.trim().split(/\r?\n/)[0] ?? "";
+  const oldEnv: Record<string, string> = {};
+  for (const l of plan.lookups) {
+    const got = run(l);
+    if (got.code === 0) Object.assign(oldEnv, envFromMcpGet(got.out));
+  }
+  const { add, carried, dropped } = carryEnv(plan, oldEnv);
+  let removed = false;
+  for (const r of plan.removals) if (run(r).code === 0) removed = true;
+  let res = run(add);
+  let kept = carried;
+  let detail = "";
+  if (res.code !== 0 && carried.length) {
+    detail = firstLine(res.out);
+    res = run(plan.add);
+    kept = [];
+  }
+  if (res.code !== 0) return { registered: false, carried, kept: [], dropped, removed, detail: detail || firstLine(res.out) };
+  if (plan.client === "claude") {
+    const check = run(["claude", "mcp", "get", MCP_SERVER_NAME]);
+    if (!mcpEntryExists(check.code, check.out, MCP_SERVER_NAME)) return { registered: false, carried, kept, dropped, removed, detail: firstLine(check.out) };
+  }
+  return { registered: true, carried, kept, dropped, removed, detail };
+}

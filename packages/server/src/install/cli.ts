@@ -7,7 +7,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 import { DEFAULT_ILLUSTRATOR_MCP_URL, migrateLegacyUserDir, readUserConfig, userConfigPath } from "../config.js";
-import { AME_INI_SEED, APP_CHOICES, DEFAULT_HTTP_PORT, ameIniTargets, appsNeed, carryEnv, checkIllustratorKey, defaultInstallMode, envFromMcpGet, detectInstalledApps, extractIllustratorKey, extractIllustratorUrl, finderCopyScript, findIllustratorApps, firewallCommands, lanAddresses, mcpEntryExists, mergeUserConfig, MCP_SERVER_NAME, parseClients, pickApps, platformPaths, registrationPlans, resolvePanelsDir, rewriteAmeIni, type ClientPlan, type InstallMode } from "./lib.js";
+import { AME_INI_SEED, APP_CHOICES, DEFAULT_HTTP_PORT, ameIniTargets, appsNeed, checkIllustratorKey, defaultInstallMode, detectInstalledApps, extractIllustratorKey, extractIllustratorUrl, finderCopyScript, findIllustratorApps, firewallCommands, lanAddresses, mergeUserConfig, MCP_SERVER_NAME, parseClients, pickApps, platformPaths, registerWithClient, registrationPlans, resolvePanelsDir, rewriteAmeIni, type ClientPlan, type InstallMode } from "./lib.js";
 
 /**
  * Interactive installer:
@@ -334,39 +334,14 @@ async function main(): Promise<void> {
   const wantRegister = detectedClients.length > 0 && (flag("register") || (!flag("yes") && (await ask(`Register with ${detectedClients.map((p) => p.label).join(", ")} now? (y/n)`, "y")).toLowerCase().startsWith("y")));
   if (wantRegister) {
     for (const p of detectedClients) {
-      // Read the entries about to go, so env the operator added by hand (such as
-      // BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS) moves to the new one; the current name is read last and wins.
-      const oldEnv: Record<string, string> = {};
-      for (const l of p.lookups) {
-        const got = run(l);
-        if (got.code === 0) Object.assign(oldEnv, envFromMcpGet(got.out));
-      }
-      const { add, carried, dropped } = carryEnv(p, oldEnv);
-      // Replace our own entry, and retire stale or pre-rename names; removal failures are fine.
-      let removed = false;
-      for (const r of p.removals) if (run(r).code === 0) removed = true;
-      let res = run(add);
-      let keptEnv = carried;
-      if (res.code !== 0 && carried.length) {
-        // The old entry is gone already: register without the carried env rather than leave the
-        // client with nothing (the carried env then has to be added by hand; said below).
-        warn(`${p.label}: registration with the old entry's env failed (${res.out.trim().split("\n")[0] ?? ""}); retrying without it`);
-        res = run(p.add);
-        keptEnv = [];
-      }
-      // Say "registered" only when the client agrees (Claude Code: `claude mcp get`).
-      const check = p.client === "claude" ? run(["claude", "mcp", "get", MCP_SERVER_NAME]) : null;
-      const registered = res.code === 0 && (check === null || mcpEntryExists(check.code, check.out, MCP_SERVER_NAME));
-      if (registered) {
-        ok(`${p.label}: registered as '${MCP_SERVER_NAME}'${keptEnv.length ? ` (kept ${keptEnv.join(", ")} from the old entry)` : ""}`);
-        if (carried.length && keptEnv.length === 0) warn(`${p.label}: add the env from the old entry back by hand: ${carried.join(", ")} (claude mcp add … ${MCP_SERVER_NAME} -e KEY=value -- node …)`);
-      } else {
-        const first = (res.code !== 0 ? res.out : (check?.out ?? "")).trim().split("\n")[0] ?? "";
-        warn(`${p.label}: NOT registered (${first}). The old entry was removed; run the line above yourself${carried.length ? `, adding ${carried.join(", ")} after the name with -e` : ""}`);
-      }
+      const r = registerWithClient(p, run);
+      if (r.registered) {
+        ok(`${p.label}: registered as '${MCP_SERVER_NAME}'${r.kept.length ? ` (kept ${r.kept.join(", ")} from the old entry)` : ""}`);
+        if (r.carried.length && r.kept.length === 0) warn(`${p.label}: the add with the old entry's env failed (${r.detail}); registered without it. To add it back: claude mcp remove --scope user ${MCP_SERVER_NAME}, then the line above with ${r.carried.map((k) => `-e ${k}=<value>`).join(" ")} after the name.`);
+      } else warn(`${p.label}: NOT registered (${r.detail}). The old entry was removed; run the line above yourself${r.carried.length ? `, with ${r.carried.map((k) => `-e ${k}=<value>`).join(" ")} after the name` : ""}.`);
       // Names only: a value may be a secret.
-      if (dropped.length) warn(`${p.label}: not carried over from the old entry: ${dropped.join(", ")} — add them again by hand if you need them`);
-      else if (removed && p.lookups.length === 0) say(`  ${p.label}: env you added by hand to an earlier entry is not carried over — add it again if you need it.`);
+      if (r.dropped.length) warn(`${p.label}: not carried over from the old entry: ${r.dropped.join(", ")} — add them again by hand if you need them`);
+      else if (r.removed && p.lookups.length === 0) say(`  ${p.label}: env you added by hand to an earlier entry is not carried over — add it again if you need it.`);
     }
   }
   if (mode === "shared") {
