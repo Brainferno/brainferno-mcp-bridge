@@ -45,6 +45,15 @@
   to local, so a run made to paste a new Illustrator key turned shared mode off without saying
   so. Enter (and `--yes`) now keep the mode the config already has, and a run that does turn
   shared mode off says so.
+- On macOS, a Media Encoder start that timed out (the service did not listen within 120 s)
+  stopped the console but left the hidden renderer it had started running, because the driver
+  only looked up the renderer once the service was up. Seen on the first launch of Media
+  Encoder 2027, whose cold start outlasted the wait (2026-12-15). The driver now looks up the
+  renderer on every way out of a start — the service is up, the console exited, or the wait ran
+  out — so a failed start takes the renderer down too. The timeout error now says what was
+  stopped and that a first launch after an install or update can outlast the wait, so the
+  next move is to call `ame_server` with `start=true` again. A console that is still dying from
+  a stopped start can no longer clear a start that followed it.
 
 ## v0.3.4 — 2026-11-04
 

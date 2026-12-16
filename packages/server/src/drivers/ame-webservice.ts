@@ -38,6 +38,10 @@ export interface AmeWebServiceOptions {
   baseUrl?: string;
   /** For tests: overrides how running renderer pids are listed (macOS). */
   listRenderers?: () => Promise<Set<number>>;
+  /** How long a started console may take to listen before the start is given up; default 120 s. */
+  startTimeoutMs?: number;
+  /** How often the started console is probed; default 2 s. */
+  pollIntervalMs?: number;
 }
 
 export interface AmeServerInfo {
@@ -347,9 +351,18 @@ export class AmeWebService {
       this.exe = exe;
       const listRenderers = this.options.listRenderers ?? (process.platform === "darwin" ? macRendererPids : null);
       const renderersBefore = listRenderers ? await listRenderers() : new Set<number>();
+      // The renderers our console caused, read at every exit of the start: success, a console that died, and the
+      // timeout. Before 2026-12-15 only success read them, so a timed-out start stopped the console and left the
+      // renderer behind (Media Encoder 2027's first launch on macOS, which outlasted the wait).
+      const adoptRenderers = async () => {
+        if (listRenderers) this.rendererPids = newPids(renderersBefore, await listRenderers());
+      };
       log.info(`starting Media Encoder web service: ${exe} ${this.options.extraArgs.join(" ")}`);
-      this.child = spawn(exe, this.options.extraArgs, { stdio: "ignore", windowsHide: true, detached: process.platform !== "win32" });
-      this.child.on("exit", (code) => {
+      const child = spawn(exe, this.options.extraArgs, { stdio: "ignore", windowsHide: true, detached: process.platform !== "win32" });
+      this.child = child;
+      child.on("exit", (code) => {
+        // A console stop() already let go of (it may linger after SIGTERM) must not clear a start that came after it.
+        if (this.child !== child) return;
         log.info(`Media Encoder web service exited (${code})`);
         this.child = null;
         this.baseUrl = null;
@@ -362,21 +375,32 @@ export class AmeWebService {
           }
         }
       });
-      const deadline = Date.now() + 120_000;
+      const timeoutMs = this.options.startTimeoutMs ?? 120_000;
+      const pollMs = this.options.pollIntervalMs ?? 2000;
+      const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 2000));
-        if (!this.child) throw new Error("Media Encoder web service exited during startup.");
+        await new Promise((r) => setTimeout(r, pollMs));
+        if (this.child !== child) {
+          await adoptRenderers();
+          await this.stop();
+          throw new Error("Media Encoder web service exited during startup — the renderer it started was stopped too. Call ame_server with start=true again; if it keeps exiting, start Adobe Media Encoder by hand once and look at what it reports.");
+        }
         const url = await this.discover(port);
         if (url) {
           this.baseUrl = url;
-          if (listRenderers) this.rendererPids = newPids(renderersBefore, await listRenderers());
+          await adoptRenderers();
           this.touch();
           log.info(`Media Encoder web service up at ${url}${this.rendererPids.length ? ` (renderer pid ${this.rendererPids.join(", ")})` : ""}`);
           return url;
         }
       }
+      await adoptRenderers();
+      log.warn(`Media Encoder web service did not listen within ${Math.round(timeoutMs / 1000)} s; stopping the console${this.rendererPids.length ? ` and renderer pid ${this.rendererPids.join(", ")}` : ""}`);
       await this.stop();
-      throw new Error(`Media Encoder web service did not answer on port ${port} within 120 s.`);
+      throw new Error(
+        `Media Encoder web service did not answer on port ${port} within ${Math.round(timeoutMs / 1000)} s; the console and the renderer it started were stopped — ` +
+          "the first launch after an install or update can outlast this wait, so call ame_server with start=true again (or ame_encode, which starts the service itself).",
+      );
     })();
     try {
       return await this.starting;
