@@ -383,7 +383,7 @@ export class AmeWebService {
         if (this.child !== child) {
           await adoptRenderers();
           await this.stop();
-          throw new Error("Media Encoder web service exited during startup — the renderer it started was stopped too. Call ame_server with start=true again; if it keeps exiting, start Adobe Media Encoder by hand once and look at what it reports.");
+          throw new Error(`Media Encoder web service exited during startup — the renderer it started was stopped too. Call ame_server with start=true again; if it keeps exiting, run the console in a terminal and read what it prints: ${exe}`);
         }
         const url = await this.discover(port);
         if (url) {
