@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { INSTALLABLE_APPS, parseApps } from "../src/config.js";
-import { appsNeed, carryEnv, checkIllustratorKey, envFromMcpGet, extractIllustratorKey, extractIllustratorUrl, finderCopyScript, findIllustratorApps, firewallCommands, mcpAddCommands, mergeUserConfig, parseClients, pickApps, platformPaths, registrationPlans, rewriteAmeIni, AME_INI_SEED } from "../src/install/lib.js";
+import { ameIniTargets, appsNeed, carryEnv, checkIllustratorKey, defaultInstallMode, envFromMcpGet, extractIllustratorKey, extractIllustratorUrl, finderCopyScript, findIllustratorApps, firewallCommands, mcpAddCommands, mcpEntryExists, mergeUserConfig, parseClients, pickApps, platformPaths, registrationPlans, resolvePanelsDir, rewriteAmeIni, AME_INI_SEED } from "../src/install/lib.js";
 
 describe("installer: Illustrator key", () => {
   it("accepts a bare key or the whole claude mcp add line", () => {
@@ -149,13 +149,16 @@ describe("installer pieces", () => {
     expect(claude.lookups).toContainEqual(["claude", "mcp", "get", "brainferno"]);
     expect(claude.lookups).toContainEqual(["claude", "mcp", "get", "brainferno-adobe-bridge"]);
     const { add, carried, dropped } = carryEnv(claude, { BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS: "after_effects", OTHER_VAR: "1" });
-    expect(add).toEqual(["claude", "mcp", "add", "--scope", "user", "-e", "BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS=after_effects", "brainferno-adobe-bridge", "--", "node", "C:/x/index.js"]);
+    // The env goes after the name: `claude mcp add` (2.1.348) reads every argument after `-e` as
+    // another KEY=value until the next flag, so `-e K=V <name>` fails with "Invalid environment
+    // variable format: <name>" and nothing is registered (seen live on macOS, 2026-12-15).
+    expect(add).toEqual(["claude", "mcp", "add", "--scope", "user", "brainferno-adobe-bridge", "-e", "BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS=after_effects", "--", "node", "C:/x/index.js"]);
     expect(carried).toEqual(["BRAINFERNO_MCP_ALLOW_RAW_SCRIPTS"]);
     expect(dropped).toEqual(["OTHER_VAR"]);
     expect(carryEnv(claude, {}).add).toEqual(claude.add);
     // A value the Windows shell could read is not passed through it.
     expect(carryEnv(claude, { BRAINFERNO_MCP_X: "a&b", BRAINFERNO_MCP_Y: "after_effects,photoshop" })).toEqual({
-      add: ["claude", "mcp", "add", "--scope", "user", "-e", "BRAINFERNO_MCP_Y=after_effects,photoshop", "brainferno-adobe-bridge", "--", "node", "C:/x/index.js"],
+      add: ["claude", "mcp", "add", "--scope", "user", "brainferno-adobe-bridge", "-e", "BRAINFERNO_MCP_Y=after_effects,photoshop", "--", "node", "C:/x/index.js"],
       carried: ["BRAINFERNO_MCP_Y"],
       dropped: ["BRAINFERNO_MCP_X"],
     });
@@ -249,5 +252,54 @@ describe("installer: which Illustrator the os-script lane drives", () => {
     expect(pinned.illustratorApp).toBe("com.adobe.illustratorBeta");
     expect(mergeUserConfig(pinned, "local", { illustratorApp: null }).illustratorApp).toBeUndefined();
     expect(mergeUserConfig(pinned, "local", {}).illustratorApp).toBe("com.adobe.illustratorBeta");
+  });
+});
+
+describe("installer: the lessons of the 2027 update (2026-12-15)", () => {
+  it("tells a registered Claude Code entry from a missing one by `claude mcp get`", () => {
+    // Present: exit 0 and the entry's heading. Missing: exit 1, "No MCP server named …".
+    expect(mcpEntryExists(0, "brainferno-adobe-bridge:\n  Scope: User config\n  Type: stdio\n", "brainferno-adobe-bridge")).toBe(true);
+    expect(mcpEntryExists(1, 'No MCP server named "brainferno-adobe-bridge". Run `claude mcp add` to add one.', "brainferno-adobe-bridge")).toBe(false);
+    // A 0 exit with the wrong text (some other output) is not a registration either.
+    expect(mcpEntryExists(0, "something else", "brainferno-adobe-bridge")).toBe(false);
+  });
+
+  it("prefers the workspace panels in a git checkout over a stale prepack copy", () => {
+    // A checkout has packages/panel-cep beside packages/server; `npm pack` may have left a
+    // gitignored packages/server/panels/ behind from an older version, which must not win.
+    const checkout = new Set(["/repo/packages/panel-cep/CSXS/manifest.xml", "/repo/packages/server/panels"]);
+    expect(resolvePanelsDir("/repo/packages/server", (p) => checkout.has(p))).toBe("/repo/packages");
+    // Installed from npm: only the panels/ copy inside the package exists.
+    const installed = new Set(["/n/node_modules/brainferno-mcp-bridge/panels"]);
+    expect(resolvePanelsDir("/n/node_modules/brainferno-mcp-bridge", (p) => installed.has(p))).toBe("/n/node_modules/brainferno-mcp-bridge/panels");
+    // Neither: fall back to the sibling folder, as before (the CEP step then reports the missing panel).
+    expect(resolvePanelsDir("/x/server", () => false)).toBe("/x");
+  });
+
+  it("writes the Media Encoder ini for every installed year, not just the first one found", () => {
+    const m = platformPaths("darwin", "/Users/x");
+    const mac = new Set([
+      "/Applications/Adobe Media Encoder 2027/Adobe Media Encoder 2027.app/Contents/Resources",
+      "/Applications/Adobe Media Encoder 2026/Adobe Media Encoder 2026.app/Contents/Resources",
+      "/Applications/Adobe Media Encoder 2026/Adobe Media Encoder 2026.app/Contents/Resources/ame_webservice_config.ini",
+    ]);
+    // 2027 is installed with no ini (Adobe ships none on macOS): seed it. 2026 has one: rewrite it.
+    expect(ameIniTargets(m.ameIniCandidates, "darwin", (p) => mac.has(p))).toEqual([
+      { ini: m.ameIniCandidates[0], exists: false },
+      { ini: m.ameIniCandidates[1], exists: true },
+    ]);
+    // Windows: Adobe ships the ini beside the exe, so only an existing ini is a target.
+    const w = platformPaths("win32", "C:\\Users\\x", "C:\\Users\\x\\AppData\\Roaming");
+    const win = new Set([w.ameIniCandidates[0]!.replace(/\\ame_webservice_config\.ini$/, ""), w.ameIniCandidates[1]!.replace(/\\ame_webservice_config\.ini$/, ""), w.ameIniCandidates[1]!]);
+    expect(ameIniTargets(w.ameIniCandidates, "win32", (p) => win.has(p))).toEqual([{ ini: w.ameIniCandidates[1], exists: true }]);
+    expect(ameIniTargets(m.ameIniCandidates, "darwin", () => false)).toEqual([]);
+  });
+
+  it("defaults the local-or-shared question to the mode the config already has", () => {
+    // A re-run to paste a new Illustrator key must not switch shared mode off by default.
+    expect(defaultInstallMode({})).toBe("local");
+    expect(defaultInstallMode({ illustratorKey: "k" })).toBe("local");
+    expect(defaultInstallMode({ httpPort: 7898, httpHost: "0.0.0.0", httpToken: "t" })).toBe("shared");
+    expect(defaultInstallMode({ httpToken: "t" })).toBe("shared");
   });
 });

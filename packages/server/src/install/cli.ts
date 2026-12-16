@@ -7,7 +7,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 import { DEFAULT_ILLUSTRATOR_MCP_URL, migrateLegacyUserDir, readUserConfig, userConfigPath } from "../config.js";
-import { AME_INI_SEED, APP_CHOICES, DEFAULT_HTTP_PORT, appsNeed, carryEnv, checkIllustratorKey, envFromMcpGet, detectInstalledApps, extractIllustratorKey, extractIllustratorUrl, finderCopyScript, findIllustratorApps, firewallCommands, lanAddresses, mergeUserConfig, MCP_SERVER_NAME, parseClients, pickApps, platformPaths, registrationPlans, rewriteAmeIni, type ClientPlan, type InstallMode } from "./lib.js";
+import { AME_INI_SEED, APP_CHOICES, DEFAULT_HTTP_PORT, ameIniTargets, appsNeed, carryEnv, checkIllustratorKey, defaultInstallMode, envFromMcpGet, detectInstalledApps, extractIllustratorKey, extractIllustratorUrl, finderCopyScript, findIllustratorApps, firewallCommands, lanAddresses, mcpEntryExists, mergeUserConfig, MCP_SERVER_NAME, parseClients, pickApps, platformPaths, registrationPlans, resolvePanelsDir, rewriteAmeIni, type ClientPlan, type InstallMode } from "./lib.js";
 
 /**
  * Interactive installer:
@@ -24,9 +24,9 @@ import { AME_INI_SEED, APP_CHOICES, DEFAULT_HTTP_PORT, appsNeed, carryEnv, check
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(here, "..", "..");
 const distIndex = resolve(here, "..", "index.js");
-// Installed from npm: the panels ship inside the package (panels/). From a git
-// checkout: they are sibling workspaces (packages/).
-const panelsDir = existsSync(join(pkgRoot, "panels")) ? join(pkgRoot, "panels") : resolve(pkgRoot, "..");
+// From a git checkout the panels are sibling workspaces (packages/); installed from npm they
+// ship inside the package (panels/). The checkout wins over a stale prepack copy (see lib.ts).
+const panelsDir = resolvePanelsDir(pkgRoot);
 const panelCep = join(panelsDir, "panel-cep");
 const panelUxp = join(panelsDir, "panel-uxp", "manifest.json");
 const panelUxpPpro = join(panelsDir, "panel-uxp-ppro", "manifest.json");
@@ -45,7 +45,13 @@ const str = (k: string) => (typeof args.get(k) === "string" ? (args.get(k) as st
 
 const say = (s = "") => console.log(s);
 const ok = (s: string) => say(`  ✓ ${s}`);
-const warn = (s: string) => say(`  ! ${s}`);
+// Warnings are repeated at the end: a failed step in the middle of the run was missed twice
+// on 2026-12-15, once with the Claude Code registration gone.
+const warnings: string[] = [];
+const warn = (s: string) => {
+  warnings.push(s);
+  say(`  ! ${s}`);
+};
 
 /** CFBundleIdentifier of an .app bundle, or null when it cannot be read. */
 function readBundleId(bundlePath: string): string | null {
@@ -116,13 +122,16 @@ async function main(): Promise<void> {
   say(`Apps: ${APP_CHOICES.filter((c) => apps!.includes(c.id)).map((c) => c.label).join(", ")}`);
 
   // ---- 1. the question ----------------------------------------------------
+  const currentMode = defaultInstallMode(existing);
   let mode = str("mode") as InstallMode | undefined;
   if (!mode) {
     say("");
     say("Who may use this MCP server?");
-    say("  1) Only this computer  (Claude Code on this PC; nothing listens on the network)");
-    say("  2) Shared on my network (other computers connect with a token over HTTP)");
-    const a = await ask("Choose 1 or 2", "1");
+    say(`  1) Only this computer  (Claude Code on this PC; nothing listens on the network)${currentMode === "local" ? "  ← current" : ""}`);
+    say(`  2) Shared on my network (other computers connect with a token over HTTP)${currentMode === "shared" ? "  ← current" : ""}`);
+    // Enter keeps the mode the config already has: a re-run made to paste a new Illustrator key
+    // must not switch shared mode off by default.
+    const a = await ask("Choose 1 or 2", currentMode === "shared" ? "2" : "1");
     mode = a === "2" ? "shared" : "local";
   }
   say("");
@@ -203,6 +212,7 @@ async function main(): Promise<void> {
     /* Windows ACLs: the file is under the user's profile already */
   }
   ok(`wrote ${userConfigPath()}${mode === "shared" ? ` (remote port ${next.httpPort}, token set)` : " (remote mode off)"}`);
+  if (currentMode === "shared" && mode === "local") warn(`remote (shared) mode was on and is now OFF: httpPort, httpHost and httpToken were removed from ${userConfigPath()}. Other computers lose access; re-run with --mode shared to turn it back on.`);
 
   // ---- 4. CEP panel (After Effects, Audition) -----------------------------
   const paths = platformPaths(process.platform, homedir(), process.env["APPDATA"]);
@@ -245,22 +255,21 @@ async function main(): Promise<void> {
 
   // ---- 4. Media Encoder web-service address --------------------------------
   if (!flag("no-ame") && appsNeed(apps, "ame-ini")) {
-    let ini = paths.ameIniCandidates.find((p) => existsSync(p));
-    let current = ini ? readFileSync(ini, "utf8") : null;
-    if (!ini && process.platform === "darwin") {
-      // Adobe ships no ini on macOS and the console never listens without one: create it in the newest bundle.
-      ini = paths.ameIniCandidates.find((p) => existsSync(dirname(p)));
-      if (ini) current = AME_INI_SEED;
-    }
-    if (!ini || current === null) warn("Media Encoder not found; skipped its web-service address.");
-    else {
+    // One ini per installed year: the driver uses the newest year's console, and a machine with
+    // two years installed got only the older year's ini before (2026-12-15).
+    const targets = ameIniTargets(paths.ameIniCandidates, process.platform);
+    if (targets.length === 0) warn("Media Encoder not found; skipped its web-service address.");
+    for (const t of targets) {
+      const ini = t.ini;
+      // Adobe ships no ini on macOS and the console never listens without one: seed it.
+      const current = t.exists ? readFileSync(ini, "utf8") : AME_INI_SEED;
       const wanted = rewriteAmeIni(current, mode);
       const where = process.platform === "darwin" ? basename(dirname(dirname(dirname(ini)))) : basename(dirname(ini));
-      if (wanted === current && existsSync(ini)) ok(`Media Encoder web service already ${mode === "local" ? "pinned to 127.0.0.1" : "on the network address"} (${where})`);
+      if (wanted === current && t.exists) ok(`Media Encoder web service already ${mode === "local" ? "pinned to 127.0.0.1" : "on the network address"} (${where})`);
       else {
         try {
           writeFileSync(ini, wanted);
-          ok(`Media Encoder web service ${mode === "local" ? "pinned to 127.0.0.1" : "set to the network address"}`);
+          ok(`Media Encoder web service ${mode === "local" ? "pinned to 127.0.0.1" : "set to the network address"} (${where})`);
         } catch {
           if (process.platform === "win32") {
             const tmp = join(tmpdir(), "ame_webservice_config.ini");
@@ -336,9 +345,25 @@ async function main(): Promise<void> {
       // Replace our own entry, and retire stale or pre-rename names; removal failures are fine.
       let removed = false;
       for (const r of p.removals) if (run(r).code === 0) removed = true;
-      const res = run(add);
-      if (res.code === 0) ok(`${p.label}: registered as '${MCP_SERVER_NAME}'${carried.length ? ` (kept ${carried.join(", ")} from the old entry)` : ""}`);
-      else warn(`${p.label}: registration failed (${res.out.trim().split("\n")[0] ?? ""}) — run the line above yourself${carried.length ? `, adding back ${carried.join(", ")}` : ""}`);
+      let res = run(add);
+      let keptEnv = carried;
+      if (res.code !== 0 && carried.length) {
+        // The old entry is gone already: register without the carried env rather than leave the
+        // client with nothing (the carried env then has to be added by hand; said below).
+        warn(`${p.label}: registration with the old entry's env failed (${res.out.trim().split("\n")[0] ?? ""}); retrying without it`);
+        res = run(p.add);
+        keptEnv = [];
+      }
+      // Say "registered" only when the client agrees (Claude Code: `claude mcp get`).
+      const check = p.client === "claude" ? run(["claude", "mcp", "get", MCP_SERVER_NAME]) : null;
+      const registered = res.code === 0 && (check === null || mcpEntryExists(check.code, check.out, MCP_SERVER_NAME));
+      if (registered) {
+        ok(`${p.label}: registered as '${MCP_SERVER_NAME}'${keptEnv.length ? ` (kept ${keptEnv.join(", ")} from the old entry)` : ""}`);
+        if (carried.length && keptEnv.length === 0) warn(`${p.label}: add the env from the old entry back by hand: ${carried.join(", ")} (claude mcp add … ${MCP_SERVER_NAME} -e KEY=value -- node …)`);
+      } else {
+        const first = (res.code !== 0 ? res.out : (check?.out ?? "")).trim().split("\n")[0] ?? "";
+        warn(`${p.label}: NOT registered (${first}). The old entry was removed; run the line above yourself${carried.length ? `, adding ${carried.join(", ")} after the name with -e` : ""}`);
+      }
       // Names only: a value may be a secret.
       if (dropped.length) warn(`${p.label}: not carried over from the old entry: ${dropped.join(", ")} — add them again by hand if you need them`);
       else if (removed && p.lookups.length === 0) say(`  ${p.label}: env you added by hand to an earlier entry is not carried over — add it again if you need it.`);
@@ -355,6 +380,11 @@ async function main(): Promise<void> {
     say("  The wire is plain HTTP: use it on a trusted LAN, a VPN, or Tailscale.");
   }
   say("");
+  if (warnings.length) {
+    say(`Check these (${warnings.length}):`);
+    for (const w of warnings) say(`  ! ${w}`);
+    say("");
+  }
   say(`Done. Restart the server to apply (Claude Code: /mcp → ${MCP_SERVER_NAME} → reconnect; Codex/Gemini: start a new session).`);
   rl.close();
 }
