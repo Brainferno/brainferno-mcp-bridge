@@ -208,7 +208,9 @@ Read this first, then `docs/BUILD_PLAN.md` (Phase 6) and the live-run notes in `
   in every phase (Adobe's server closes the TCP connection after each answer), and only a drop in
   the middle of a tool call reads as "may have run".
   **Run live on Illustrator 31.0.1 (macOS, 2026-12-17):** real key, wrong key, closed port,
-  unknown tool, the key-free probe; `not-mcp` against a local stand-in. **Unit-tested only:**
+  unknown tool, the key-free probe, a 100-call read burst that hit no rate limit (the concurrency
+  cap is an ordinary `isError` result, "Server busy", passed through); `not-mcp` against a local
+  stand-in. **Unit-tested only:**
   paused, rate limit, timeout, a drop mid-call, the port scan finding a server, incremental
   discovery. `docs/illustrator-beta.md`, "What an error means".
 
