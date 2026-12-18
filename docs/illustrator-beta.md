@@ -17,6 +17,10 @@ That is exactly complementary to `brainferno-mcp-bridge`'s own Illustrator lane 
 drive ExtendScript to **draw new art and save** the full DOM). So the two compose: our tools draw and
 save; Adobe's arrange, restyle, analyze, and export.
 
+The same pass-through for Photoshop, After Effects and Premiere Pro is coming soon: Adobe has
+announced their MCP servers for a private beta in early 2027, and work here starts once Adobe
+has each in beta (README, "Coming soon").
+
 There are two ways to use Adobe's server. Both are fine under Claude Code.
 
 ## Get your key

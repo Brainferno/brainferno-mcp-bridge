@@ -146,6 +146,21 @@ renders and exports run as **jobs**: `cc_job_status`, `cc_list_jobs`, `cc_job_wa
 `cc_job_cancel`, and every pipeline reports which step failed and which single-app tool
 fixes it.
 
+### Coming soon: Adobe's own MCP servers in Photoshop, After Effects and Premiere Pro
+At Adobe MAX 2026 (2026-11-10) Adobe announced local MCP integrations for Photoshop,
+Illustrator, Premiere Pro and After Effects as a private beta due early in 2027
+([press release](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools)).
+Illustrator's has shipped (Illustrator 31) and the bridge already passes it through (above).
+For Photoshop, After Effects and Premiere Pro the same pass-through is **coming soon**: once
+Adobe has each server implemented and in beta, we will start to implement it here. The same
+rule covers UXP for Illustrator (Adobe has announced a public beta for spring 2027) and
+anything else Adobe announces for an upcoming beta. Nothing in the bridge builds on a
+prerelease switch before that. The in-app AI assistants (After Effects 27, Premiere Pro 27,
+Photoshop (Beta)) take no outside MCP servers today, so the bridge cannot be registered
+inside them; if Adobe opens them up in a beta, the same rule applies. Until then, the panels
+and lanes above are the way in. The review behind this is
+`docs/spikes/16-adobe-2027-apps-review.md`.
+
 The full tool table is in [Tool reference](#tool-reference).
 
 ---
@@ -683,6 +698,11 @@ docs/                build plan, protocol, live-run notes (spikes/), Audition AP
   verified live there too, from Claude Code; the per-close and later-calls risk texts are
   unit-tested only. `ae_find_layers`, `ae_batch`, `ae_undo`, `ae_redo` and the name addressing
   (AE-03) are verified live on After Effects 26.5 on Windows (same spike), not yet on macOS.
+- **Coming soon** (announced by Adobe, not yet in beta): pass-through lanes for Adobe's own
+  MCP servers in Photoshop, After Effects and Premiere Pro, and UXP for Illustrator. The rule:
+  once Adobe has a feature implemented and in beta, we start to implement it here; nothing is
+  built on prerelease switches before that. See
+  [Coming soon](#coming-soon-adobes-own-mcp-servers-in-photoshop-after-effects-and-premiere-pro).
 - Roadmap: `docs/BUILD_PLAN.md` (Phase 6).
 
 ## License

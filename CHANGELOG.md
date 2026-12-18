@@ -21,6 +21,10 @@
   so. The docs no longer name a fixed count of Adobe's tools: the set depends on the build and
   its flags (one more on 31.0.1 than in the Beta sweep). The tool names keep their `ai_beta_`
   prefix. `docs/spikes/16-adobe-2027-apps-review.md` records the review of the 2027 apps.
+- The README, HANDOFF and build plan list what Adobe has announced for an upcoming beta as
+  "coming soon": pass-through lanes for Adobe's own MCP servers in Photoshop, After Effects and
+  Premiere Pro (private beta announced for early 2027) and UXP for Illustrator (public beta
+  announced for spring 2027). Work on each starts once Adobe has it implemented and in beta.
 
 **Fixed**
 

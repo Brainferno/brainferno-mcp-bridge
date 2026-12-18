@@ -189,6 +189,15 @@ Read this first, then `docs/BUILD_PLAN.md` (Phase 6) and the live-run notes in `
   (`Folder.appPackage` is the `.app` itself on macOS) and Media Encoder (nested console bundle,
   the ini must exist in the outer bundle's `Contents/Resources`, the renderer must be tracked
   and SIGKILLed on stop). Details and the reasoning: `docs/spikes/13-macos-live.md`.
+- **Adobe's announced betas (owner rule, 2026-12-17).** A feature Adobe has announced for an
+  upcoming beta is listed as "coming soon" in the README and the docs, and work on it starts
+  once Adobe has it implemented and in beta; nothing is built against the prerelease switches
+  found in the app bundles (`docs/spikes/16-adobe-2027-apps-review.md`, sections 5 and 6).
+  Today that covers Adobe's own MCP servers in Photoshop, After Effects and Premiere Pro
+  (private beta announced for early 2027) and UXP for Illustrator (public beta announced for
+  spring 2027). Illustrator's MCP server has shipped (Illustrator 31) and is the `ai_beta_*`
+  lane. UXP for After Effects is already in public beta (After Effects (Beta) 27.1), so it is
+  not "coming soon"; spike 16, section 8, item 6 has the spike to run for it.
 
 ## Working routine that saved the most time
 

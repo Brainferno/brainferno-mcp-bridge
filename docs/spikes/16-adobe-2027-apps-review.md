@@ -28,6 +28,11 @@ assistant keeps a URL-plus-token server list that is fed only from the app's own
 the bridge cannot be registered inside an Adobe app today; the assistants' documented extension
 point is instruction-only "skills" (a `SKILL.md` per folder).
 
+**Owner decision 2026-12-17.** Anything Adobe has announced for an upcoming beta is listed as
+"coming soon" in the README and the docs, and work on it starts once Adobe has it implemented
+and in beta. Nothing is built against the prerelease switches of sections 5 and 6 before that.
+Items 4 and 5 of section 8 are deferred under that rule.
+
 What matters for the bridge, in order:
 
 1. **Three things are broken on this Mac today** and need no code: the CEP extension link still
@@ -291,7 +296,8 @@ CEP panels, ExtendScript or aerender on 27.x [adobe].
 - Adobe's servers are the natural **complement**, as the Illustrator delegate already is: coarse,
   first-party, with vision helpers (renderFrame, CapturePreview, renditions) and generative
   actions we will never reimplement. The delegate pattern (`ai_beta_*`) generalizes to a per-app
-  "Adobe lane" once each app hands the user a URL and a token.
+  "Adobe lane" once each app hands the user a URL and a token, and once Adobe has that server in
+  beta (owner decision, section 1).
 - Today only Illustrator hands out a token. Photoshop's server has none (loopback plus Origin
   check), so a Photoshop delegate must refuse remote (shared HTTP) sessions. After Effects and
   Premiere expose the token only to first-party panels, so there is nothing to proxy yet.
@@ -358,13 +364,16 @@ Code and docs, roughly in value order:
    "superseded by spike 16" note; README's "Adobe's 46 Illustrator tools" becomes "Adobe's
    Illustrator tools (count depends on the build and its flags)". **Done 2026-12-17** except the
    HANDOFF table, which waits for the verification list of section 9.
-4. **Photoshop delegate lane (after a user check).** Check whether Photoshop's Technology Previews
+4. **Photoshop delegate lane (after a user check). Deferred 2026-12-17 until Adobe's beta:** listed
+   as coming soon in the README; the check below and the lane start once Adobe has the server in
+   beta. Check whether Photoshop's Technology Previews
    pane lists "MCP Server" (the string sits under a private prerelease key, so it may not be
    offered). If it is, turn it on, confirm `POST 127.0.0.1:9779/photoshop/mcp` answers
    `initialize`, read `tools/list`, and record the real tool groups. Then a `ps_adobe_*` lane
    modeled on the Illustrator delegate, local sessions only, with the generative groups documented
    as credit-spending and consent-prompting.
-5. **After Effects and Premiere (after a user check).** Check whether the Beta Features panes list
+5. **After Effects and Premiere (after a user check). Deferred 2026-12-17 until Adobe's beta,** as
+   item 4. Check whether the Beta Features panes list
    "MCP Server" / "Enable Premiere MCPServer". If so, turn them on and look for where the URL and
    token surface (a header indicator exists in Premiere). If a token is reachable, the same
    delegate pattern applies; if not, record that and revisit when Adobe's early-2027 private beta opens. A cheap
