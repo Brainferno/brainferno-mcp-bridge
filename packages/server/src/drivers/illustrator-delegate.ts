@@ -1,15 +1,17 @@
 /**
  * Delegate lane for Illustrator: a thin MCP *client* to Adobe's official
- * built-in Illustrator (Beta) MCP server (Streamable HTTP on localhost, Bearer
- * key auth). It complements our os-script lane — Adobe's server analyzes,
- * batch-recolors, and exports but cannot create or save, which is exactly what
- * the os-script lane does.
+ * built-in Illustrator MCP server (Streamable HTTP on localhost, Bearer key
+ * auth). Illustrator 31 (the 2027 release) ships it, switched on from the
+ * "MCP & Tools (beta)" preference pane; before that it lived in the Beta app
+ * only. It complements our os-script lane — Adobe's server arranges, restyles,
+ * analyzes and exports but cannot draw new art or save a .ai, which is exactly
+ * what the os-script lane does.
  *
- * We do not mirror Adobe's ~40 tools (their names/schemas are unpublished and a
- * moving beta target); instead we discover them at runtime and pass calls
- * through. The connection is lazy — Illustrator Beta opens and closes
- * independently of this server, so we connect on first use and degrade to a
- * clear, actionable error when it is not reachable.
+ * We do not mirror Adobe's tools (their names and schemas are unpublished, and
+ * the set depends on the Illustrator build and its feature flags); instead we
+ * discover them at runtime and pass calls through. The connection is lazy —
+ * Illustrator opens and closes independently of this server, so we connect on
+ * first use and degrade to a clear, actionable error when it is not reachable.
  *
  * The Bearer key is a capability key to the user's local Illustrator. It is held
  * privately here, never logged, never put in an error message, and never sent to
@@ -55,9 +57,9 @@ export interface IllustratorDelegateOptions {
 }
 
 const UNAVAILABLE_HINT =
-  "Could not reach Illustrator's built-in MCP server. Open Illustrator (Beta) 30.4+ with a document, turn on " +
-  "MCP & Tools, and check the key — regenerating it in Illustrator invalidates the previous one (a 401). Note the " +
-  "server only runs while Illustrator Beta is open.";
+  "Could not reach Illustrator's built-in MCP server. Open Illustrator 31 or later with a document, turn the server on in " +
+  "its MCP & Tools (beta) preferences, and check the key — regenerating it in Illustrator invalidates the previous one (a 401), " +
+  "and the release app's key differs from the Beta's. Note the server only runs while Illustrator is open.";
 
 export class IllustratorDelegate {
   private client: DelegateClient | undefined;

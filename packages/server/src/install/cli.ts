@@ -145,8 +145,8 @@ async function main(): Promise<void> {
     let pasted = str("illustrator-key");
     if (pasted === undefined && !flag("yes")) {
       say("");
-      say("Illustrator has its own MCP server (Beta today; the shipping release may change the address).");
-      say("In Illustrator: Preferences → MCP (Beta) shows a 'claude mcp add … Bearer ilst_…' line.");
+      say("Illustrator 31 or later has its own MCP server (earlier builds had it in Illustrator (Beta) only).");
+      say("Its MCP & Tools (beta) preference pane shows a 'claude mcp add … Bearer ilst_…' line; each app (release, Beta) has its own key.");
       say(`Paste that whole line or just the key here${existing.illustratorKey ? " (Enter keeps the saved key)" : " (Enter skips)"}.`);
       pasted = (await rl.question("Illustrator key: ")).trim();
     }

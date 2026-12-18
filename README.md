@@ -117,11 +117,12 @@ dropped over the picture, ripple remove, move, trim, rename, transitions, effect
 keyframes (Motion, Opacity, any applied effect), markers, frame preview, export preset
 search, and export (in Premiere or handed to Media Encoder).
 
-### Illustrator — 7 tools + Adobe's own 46
+### Illustrator — 7 tools + Adobe's own
 Create documents, draw shapes (rect, ellipse, line, polygon, star) and text, save `.ai`,
 export artboards (PNG/JPG/SVG), preview. Plus a pass-through to Adobe's built-in
-Illustrator MCP server (artboards, alignment, appearance, structure, export, preflight… —
-all 46 verified) when you give it your Illustrator key.
+Illustrator MCP server (in the shipping app since Illustrator 31: artboards, alignment,
+appearance, structure, export, preflight… — how many tools depends on the build and its
+flags) when you give it your Illustrator key.
 
 ### Audition — 12 tools
 App and document state, 600+ menu commands (list and run), Favorites (apply a saved
@@ -144,6 +145,17 @@ separate process — nothing is bundled ([licensing](#ffmpeg)).
 renders and exports run as **jobs**: `cc_job_status`, `cc_list_jobs`, `cc_job_wait`,
 `cc_job_cancel`, and every pipeline reports which step failed and which single-app tool
 fixes it.
+
+### Coming soon: Adobe's own MCP servers in Photoshop, After Effects and Premiere Pro
+At Adobe MAX 2026 (2026-11-10) Adobe announced local MCP integrations for Photoshop,
+Illustrator, Premiere Pro and After Effects as a private beta due early in 2027
+([press release](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools)).
+Illustrator's has shipped (Illustrator 31) and the bridge already passes it through (above).
+For Photoshop, After Effects and Premiere Pro the same pass-through is **coming soon**: once
+Adobe has each server implemented and in beta, we will start to implement it here. The same
+rule covers UXP for Illustrator (Adobe has announced a public beta for spring 2027) and
+anything else Adobe announces for an upcoming beta. Until then, the panels and lanes above
+are the way in. The review behind this is `docs/spikes/16-adobe-2027-apps-review.md`.
 
 The full tool table is in [Tool reference](#tool-reference).
 
@@ -365,7 +377,7 @@ The wire protocol is documented in [`docs/protocol.md`](docs/protocol.md).
 | `ae_*` (38) | After Effects | The typed tools: project/comps/footage, PSD/AI import as comp, layers of every kind (by index or by name), find layers, shapes and masks, keyframes + easing, expressions, effects + params, layer styles, text, markers, Essential Graphics, frame preview, render queue, headless aerender, several edits as one undo step (`ae_batch`), Edit > Undo / Redo; the gated `ae_run_script` has its own row (below) — [live run](docs/spikes/06-aftereffects-tools-live.md) |
 | `pp_*` (29) | Premiere Pro | Project/sequences/items, get_sequence (tracks + clips), import, create sequence from media, insert/overwrite, ripple remove, move/trim/props, transitions, effects + keyframes, markers, frame preview, export presets, export in-app or to Media Encoder — [live run](docs/spikes/07-premiere-tools-live.md) |
 | `ai_*` (7) | Illustrator | Documents, shapes, text, save, export artboard, preview (panel-less) |
-| `ai_beta_status` · `ai_beta_list_tools` · `ai_beta_call` | Illustrator (Adobe's MCP) | Pass-through to Adobe's 46 Illustrator tools — needs a key ([docs](docs/illustrator-beta.md), [sweep](docs/spikes/12-illustrator-beta-sweep.md)) |
+| `ai_beta_status` · `ai_beta_list_tools` · `ai_beta_call` | Illustrator (Adobe's MCP) | Pass-through to Adobe's own Illustrator MCP tools (Illustrator 31 or later; the count depends on the build) — needs a key ([docs](docs/illustrator-beta.md), [sweep](docs/spikes/12-illustrator-beta-sweep.md)) |
 | `au_*` (12) | Audition | App/document state, 600+ menu commands, Favorites, markers, transport, open/save/export, API dump — [live run](docs/spikes/08-audition-tools-live.md) |
 | `ame_*` (6) | Media Encoder (headless) | Encode media / `.prproj` sequence / FCP XML with an `.epr` preset; status, history, cancel, service start/stop — [live run](docs/spikes/10-media-encoder-live.md), [macOS](docs/spikes/13-macos-live.md) |
 | `audio_*` (9) | ffmpeg | Probe, R128 measure + two-pass normalize, convert/extract, trim, trim silence, denoise, mix, waveform image |
@@ -682,6 +694,10 @@ docs/                build plan, protocol, live-run notes (spikes/), Audition AP
   verified live there too, from Claude Code; the per-close and later-calls risk texts are
   unit-tested only. `ae_find_layers`, `ae_batch`, `ae_undo`, `ae_redo` and the name addressing
   (AE-03) are verified live on After Effects 26.5 on Windows (same spike), not yet on macOS.
+- **Coming soon** (announced by Adobe, not yet in beta): pass-through lanes for Adobe's own
+  MCP servers in Photoshop, After Effects and Premiere Pro, and UXP for Illustrator. The rule:
+  once Adobe has a feature implemented and in beta, we start to implement it here. See
+  [Coming soon](#coming-soon-adobes-own-mcp-servers-in-photoshop-after-effects-and-premiere-pro).
 - Roadmap: `docs/BUILD_PLAN.md` (Phase 6).
 
 ## License

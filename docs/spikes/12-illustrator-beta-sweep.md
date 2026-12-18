@@ -1,5 +1,9 @@
 # Spike 12 — Illustrator (Beta) MCP: live sweep of all 46 tools
 
+> Superseded for the shipping app by [spike 16](16-adobe-2027-apps-review.md) (Illustrator 31.0.1,
+> 2026-12-15): the server now ships in the release build, with one tool more. This is the Beta 30.x
+> record; the per-tool notes still apply.
+
 Date: 2026-08-28. Every one of the 46 tools exposed by Adobe's built-in Illustrator (Beta) MCP server (`http://localhost:18412/v1/mcp`) was called at least once through adobe-cc-mcp's pass-through (`ai_beta_call` / `ai_beta_status`) against a prepared 800×600 pt RGB document (`beta-sweep.ai`: five PathItems and one TextFrame on one layer). No tool reports the Illustrator version explicitly; the only hint is CapturePreview's fixed output folder `~\AppData\Local\Temp\AI_30_9\`, i.e. an Illustrator 30.x build. `ai_beta_status` reported `{available:true, toolCount:46}` throughout. Result: 35 ok, 10 ok-with-quirk, 1 error (Vectorize, expected — the document has no raster image). Nothing was closed; the six original objects survived intact and were verified with a final `GetCanvasStructure` and a preview.
 
 ## Per-tool results

@@ -498,6 +498,26 @@ describe("brainferno-mcp-bridge server with an Illustrator delegate key", () => 
     await built.bridge.close();
     await built.illustratorDelegate.close();
   });
+
+  it("the delegate tool texts name the shipping Illustrator, not the Beta", async () => {
+    const built = buildServer({ ...config, illustratorMcpKey: "ilst_test" });
+    await built.bridge.ready();
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "test", version: "0.0.0" });
+    await Promise.all([c.connect(clientTransport), built.server.connect(serverTransport)]);
+
+    const delegate = (await c.listTools()).tools.filter((t) => t.name.startsWith("ai_beta_"));
+    expect(delegate).toHaveLength(3);
+    for (const t of delegate) expect(t.description, t.name).not.toMatch(/\(Beta\)|30\.4|Illustrator Beta/);
+    const status = delegate.find((t) => t.name === "ai_beta_status")!;
+    expect(status.description).toMatch(/Illustrator 31/);
+    expect(status.description).toMatch(/MCP & Tools/);
+
+    await c.close();
+    await built.server.close();
+    await built.bridge.close();
+    await built.illustratorDelegate.close();
+  });
 });
 
 describe("cc_eval_script with the gate open for After Effects", () => {
