@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 
@@ -6,7 +7,7 @@ import type { AppId } from "@brainferno/mcp-bridge-protocol";
 import { APPS } from "@brainferno/mcp-bridge-protocol";
 import { log } from "../logging.js";
 import { SERVER_VERSION } from "../version.js";
-import { pidAlive, readHandshake, removeHandshake, writeHandshake } from "./handshake.js";
+import { claimHandshake, handshakeOwnerAlive, readHandshake, removeHandshake, writeHandshake, type Handshake } from "./handshake.js";
 import {
   PROTOCOL_VERSION,
   parsePanelFrame,
@@ -68,6 +69,14 @@ export interface BridgeServerOptions {
   authDeadlineMs?: number;
   /** Where to write the port+token handshake file. Skipped when `insecure`. */
   handshakeFilePath?: string;
+  /**
+   * How often the hub checks who holds the handshake file (default 5 s; 0 checks only at
+   * listen and on `checkHandshake()`). A missing file is claimed, a dead owner replaced, a live
+   * one left alone until `handshakeGraceMs` has passed since this hub started listening.
+   */
+  handshakeCheckIntervalMs?: number;
+  /** How long a live owner keeps the handshake file before this hub takes it over (default 10 s). */
+  handshakeGraceMs?: number;
   /** Extra Origins to accept, beyond loopback origins and the no-Origin case. */
   allowedOrigins?: string[];
   /** Maximum concurrent sockets before new upgrades are refused. */
@@ -75,6 +84,15 @@ export interface BridgeServerOptions {
   /** Loopback only by default — this port evaluates arbitrary script. */
   host?: string;
 }
+
+/**
+ * What one handshake check did. "off": insecure mode or no file path. "lost": the file appeared
+ * between the read and the claim; the next check reads it.
+ */
+export type HandshakeCheck = "claimed" | "kept" | "replaced" | "deferred" | "taken" | "lost" | "closed" | "off";
+
+const DEFAULT_HANDSHAKE_CHECK_INTERVAL_MS = 5_000;
+const DEFAULT_HANDSHAKE_GRACE_MS = 10_000;
 
 /**
  * Accepts panel connections and routes commands to whichever application each
@@ -103,6 +121,13 @@ export class BridgeServer {
   private readonly allowedOrigins: Set<string>;
   private readonly maxConnections: number;
   private heartbeat?: NodeJS.Timeout;
+  private closed = false;
+  private readonly handshakeCheckIntervalMs: number;
+  private readonly handshakeGraceMs: number;
+  private handshakeTimer?: NodeJS.Timeout;
+  private handshakeCheck: Promise<HandshakeCheck> | null = null;
+  private listeningAt = 0;
+  private handshakeDeferralLogged = false;
 
   constructor(private readonly options: BridgeServerOptions) {
     this.insecure = options.insecure === true;
@@ -117,6 +142,8 @@ export class BridgeServer {
     this.authDeadlineMs = options.authDeadlineMs ?? DEFAULT_AUTH_DEADLINE_MS;
     this.allowedOrigins = new Set(options.allowedOrigins ?? []);
     this.maxConnections = options.maxConnections ?? DEFAULT_MAX_CONNECTIONS;
+    this.handshakeCheckIntervalMs = options.handshakeCheckIntervalMs ?? DEFAULT_HANDSHAKE_CHECK_INTERVAL_MS;
+    this.handshakeGraceMs = options.handshakeGraceMs ?? DEFAULT_HANDSHAKE_GRACE_MS;
 
     this.wss = this.listen(options.port);
     if (this.heartbeatIntervalMs > 0) {
@@ -224,26 +251,89 @@ export class BridgeServer {
       return;
     }
     if (this.options.handshakeFilePath !== undefined) {
-      try {
-        // Panels follow whatever the file says, so taking it over from a live server steals them on their next reload.
-        const previous = readHandshake(this.options.handshakeFilePath);
-        if (previous !== null && pidAlive(previous.pid)) {
-          log.warn(
-            `another bridge (pid ${previous.pid}, port ${previous.port}) already owns ${this.options.handshakeFilePath}; ` +
-              "panels will connect here after they are reloaded, and that server keeps the ones it has",
-          );
-        }
-        writeHandshake(this.options.handshakeFilePath, {
-          protocolVersion: PROTOCOL_VERSION,
-          port: this.port(),
-          token: this.token,
-          pid: process.pid,
-        });
-        log.info(`handshake written to ${this.options.handshakeFilePath}`);
-      } catch (error) {
-        log.error("failed to write handshake file", error);
+      this.listeningAt = Date.now();
+      void this.checkHandshake();
+      if (this.handshakeCheckIntervalMs > 0) {
+        this.handshakeTimer = setInterval(() => void this.checkHandshake(), this.handshakeCheckIntervalMs);
+        this.handshakeTimer.unref();
       }
     }
+  }
+
+  private ownHandshake(): Handshake {
+    return { protocolVersion: PROTOCOL_VERSION, port: this.port(), token: this.token, pid: process.pid };
+  }
+
+  /**
+   * Decides who holds the handshake file right now, and acts on it. The panels follow the file,
+   * so it must name a server that is there: a missing file is claimed (also when it vanished under
+   * this hub, as it does when the short-lived server behind `claude mcp get` or `claude mcp list`
+   * writes its own entry and removes it on exit), a file whose owner is gone (pid dead, or its port
+   * refusing) is replaced, and a live owner keeps it until `handshakeGraceMs` has passed since this
+   * hub started listening, after which this hub takes it over: the newest long-lived server gets the
+   * panels on their next reload, as before, while a short-lived one never does. Runs at listen, on
+   * the check timer, and on demand; at most one check is in flight, and a second caller shares it.
+   * Never throws.
+   */
+  checkHandshake(): Promise<HandshakeCheck> {
+    if (this.insecure || this.options.handshakeFilePath === undefined) return Promise.resolve("off");
+    if (this.closed) return Promise.resolve("closed");
+    if (this.handshakeCheck === null) {
+      this.handshakeCheck = this.runHandshakeCheck()
+        .catch((error: unknown): HandshakeCheck => {
+          log.error("handshake file check failed", error);
+          return "lost";
+        })
+        .finally(() => {
+          this.handshakeCheck = null;
+        });
+    }
+    return this.handshakeCheck;
+  }
+
+  private async runHandshakeCheck(): Promise<HandshakeCheck> {
+    const path = this.options.handshakeFilePath as string;
+    const own = this.ownHandshake();
+    const current = readHandshake(path);
+    if (current === null) {
+      if (existsSync(path)) {
+        // Unreadable: not a handshake of ours, or junk. Replace it so the panels can read something.
+        writeHandshake(path, own);
+        log.info(`handshake written to ${path} (over an unreadable file)`);
+        return "replaced";
+      }
+      if (!claimHandshake(path, own)) return "lost";
+      log.info(`handshake written to ${path}`);
+      return "claimed";
+    }
+    if (current.pid === process.pid) {
+      if (current.port === own.port && current.token === own.token) return "kept";
+      writeHandshake(path, own);
+      return "replaced";
+    }
+    const alive = await handshakeOwnerAlive(current);
+    if (this.closed) return "closed";
+    if (!alive) {
+      writeHandshake(path, own);
+      log.info(`handshake written to ${path} (its owner, pid ${current.pid} on port ${current.port}, is gone)`);
+      return "replaced";
+    }
+    if (Date.now() - this.listeningAt < this.handshakeGraceMs) {
+      if (!this.handshakeDeferralLogged) {
+        this.handshakeDeferralLogged = true;
+        log.info(
+          `another bridge (pid ${current.pid}, port ${current.port}) holds ${path}; leaving it for ${Math.round(this.handshakeGraceMs / 1000)} s ` +
+            "in case it is short-lived, then taking it over",
+        );
+      }
+      return "deferred";
+    }
+    writeHandshake(path, own);
+    log.warn(
+      `took over ${path} from another bridge (pid ${current.pid}, port ${current.port}); ` +
+        "panels will connect here after they are reloaded, and that server keeps the ones it has",
+    );
+    return "taken";
   }
 
   private verifyUpgrade(
@@ -544,7 +634,9 @@ export class BridgeServer {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
     if (this.heartbeat !== undefined) clearInterval(this.heartbeat);
+    if (this.handshakeTimer !== undefined) clearInterval(this.handshakeTimer);
     for (const state of this.states.values()) {
       clearTimeout(state.authTimer);
       for (const [, pending] of state.pending) {

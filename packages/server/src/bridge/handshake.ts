@@ -10,6 +10,7 @@
  */
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -42,6 +43,55 @@ export function writeHandshake(path: string, handshake: Handshake): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   rmSync(path, { force: true });
   writeFileSync(path, JSON.stringify(handshake, null, 2), { mode: 0o600, flag: "wx" });
+}
+
+/**
+ * Writes the handshake file only when none exists (O_CREAT|O_EXCL): the claim of a server
+ * that found no file. Two servers that claim at once cannot both win; the loser gets `false`
+ * and reads the file again on its next check. Any other failure is thrown.
+ */
+export function claimHandshake(path: string, handshake: Handshake): boolean {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  try {
+    writeFileSync(path, JSON.stringify(handshake, null, 2), { mode: 0o600, flag: "wx" });
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  }
+}
+
+/** Whether something accepts a TCP connection on a loopback port; false on refusal or after `timeoutMs`. */
+export function portAccepts(port: number, host = "127.0.0.1", timeoutMs = 500): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+      resolve(false);
+      return;
+    }
+    const socket = connect({ port, host });
+    const done = (accepted: boolean) => {
+      socket.destroy();
+      resolve(accepted);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
+}
+
+export interface OwnerAliveDeps {
+  kill?: (pid: number, signal: number) => void;
+  portAccepts?: (port: number) => Promise<boolean>;
+}
+
+/**
+ * Whether the server a handshake names is still there: its pid runs (and is not this process)
+ * and its port accepts a connection. A pid alone is not enough: a hard-killed server leaves its
+ * file behind, and the system reuses pids.
+ */
+export async function handshakeOwnerAlive(handshake: Handshake, deps: OwnerAliveDeps = {}): Promise<boolean> {
+  if (!pidAlive(handshake.pid, deps.kill)) return false;
+  return (deps.portAccepts ?? portAccepts)(handshake.port);
 }
 
 /** The handshake currently on disk, or null when it is missing or unreadable. */
