@@ -377,8 +377,12 @@ Code and docs, roughly in value order:
    session's server still listened on 7897 [live]; the likely reading is that `claude mcp get`
    starts a transient server to report "Connected", which writes the handshake file and removes
    it on exit. Connected panels keep their socket; a reloaded panel finds no file until the real
-   server restarts. Worth a quirk note and a check in `start.ts` (do not overwrite a handshake
-   whose pid is alive); (b) `panelsDir` prefers a `panels/` prepack
+   server restarts. **Confirmed and fixed 2026-12-17** (branch `fix/handshake-guard`): the file
+   appeared and vanished during `claude mcp get` (a few tens of milliseconds at most: one 20 ms
+   poll tick or none, in three runs) and `claude mcp list` (about 420 ms),
+   and the hub now keeps the file (claims a missing one, replaces a dead owner's, leaves a live
+   owner's for 3 s before taking it over once, rewrites its own when it vanished); the check lives in
+   `bridge/socket.ts` beside the write, not in `start.ts`. `docs/quirks/handshake-file.md`; (b) `panelsDir` prefers a `panels/` prepack
    copy under `packages/server` when one exists, so in a dev clone with a stale, gitignored
    `packages/server/panels/` from an old `npm pack` the CEP symlink pointed at a 0.2.0 panel. Prefer
    the workspace `packages/panel-cep` when the clone has one, or refuse a prepack copy whose
