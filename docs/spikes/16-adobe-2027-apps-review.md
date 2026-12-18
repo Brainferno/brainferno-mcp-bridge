@@ -321,14 +321,37 @@ Code and docs, roughly in value order:
    (Beta) 30.4+" becomes "Illustrator 31 or later with MCP & Tools (beta) on" in
    `tools/illustrator-delegate.ts`, `drivers/illustrator-delegate.ts`, `install/cli.ts`, README,
    `docs/illustrator-beta.md` (retitle). **Text part done 2026-12-17** on the PR that committed
-   this file, with two tests pinning the wording; the rest of this item is still open. Consider aliases `ai_adobe_status|list_tools|call` with the
-   `ai_beta_*` names kept for a release. Distinguish in `ai_beta_status` a connection refusal
-   ("Illustrator is closed or the server is off") from a 401 ("the key is stale, copy it again
-   from MCP & Tools"). When the default port is refused, try the next few ports after 18412 (the
-   range's bounds are not in the strings) or let the installer take the URL the pane shows. Handle
-   the rate-limit error (with its `Retry-After` header) and the server-paused error as actionable
-   errors. If `GetDomainTools` is present, expand it so
-   `ai_beta_list_tools` still lists real tools.
+   this file, with two tests pinning the wording. **Behavior part done 2026-12-17** on the branch
+   `fix/illustrator-delegate-behavior`: every failure is classified (`classifyDelegateError` in
+   `drivers/illustrator-delegate.ts`) and the error says what happened and what to do: a closed port
+   ("Illustrator is closed or the server is off"), a 401 ("copy the current key from MCP & Tools"),
+   something that is not an MCP server ("check `illustratorUrl`"), a tool the build lacks, a paused
+   server, a rate limit (with the server's `Retry-After`, read through the transport's fetch) and a
+   timeout ("may have run"). `ai_beta_status` reports the kind as `reason`. When the URL is the
+   default and 18412 does not answer, the next four ports are probed with a key-free `initialize`
+   (Adobe's server answers one with a JSON-RPC 401 that asks for a bearer token, seen live), and the
+   key goes only to a port that answered that way; a URL set by hand is never widened. The failure
+   shapes recorded live on 31.0.1 (2026-12-17): a closed port is a `TypeError` "fetch failed" with
+   `ECONNREFUSED` on its cause (an `AggregateError` for `localhost`); a wrong key is an SDK
+   `StreamableHTTPError` 401 whose body is a JSON-RPC error **-32000** "Unauthorized: invalid or
+   missing bearer token" (so -32000 cannot mean "paused" by itself; the paused and rate-limit kinds
+   key on the error text); an unknown tool is `McpError` -32601; a non-MCP answer is
+   `StreamableHTTPError` -1 (content type) or the HTTP status; a modal dialog open in Illustrator is
+   not an error but an `isError` result ("A modal dialog is open in Illustrator…"), passed through.
+   The server accepts any `Mcp-Session-Id` (a made-up one was echoed back and served), so a kept
+   connection does not wedge after an Illustrator restart; the driver still drops the connection
+   on any HTTP-level error from a live connection and keeps it on a JSON-RPC error. Every answer
+   carries `connection: close`, so a cached client opens a new TCP connection per request and a
+   closed Illustrator reads as `ECONNREFUSED` on a cached client too; that reads as "not
+   answering … Nothing ran" (checked against an SDK stand-in stopped between two calls), and only a
+   reset or hang-up in the middle of a tool call reads as "may have run". `not-mcp` ran through the driver against a local stand-in
+   only. Not seen live: the rate limit (every burst call hit the open dialog first), the paused
+   error, a timeout, a drop mid-call, and a port other than 18412. Incremental discovery (`GetDomainTools`) is not expanded:
+   `ai_beta_status` flags it and says to drive `GetDomainTools` and `ExecuteTool` through
+   `ai_beta_call`, since neither shape has been seen live. Still open: the aliases
+   `ai_adobe_status|list_tools|call` with the `ai_beta_*` names kept for a release (a naming
+   change for the owner; `tool-counts.test.ts` files anything not prefixed `ai_beta_` under
+   Illustrator), and letting the installer take the URL the pane shows.
 2. **Installer.** On macOS default `illustratorApp` to `com.adobe.illustrator` when no Beta is
    installed, and warn when the configured bundle id is not installed. Write the Media Encoder ini
    for every installed year (2027 is already in `ameIniCandidates`): the 2026-12-15 run rewrote
