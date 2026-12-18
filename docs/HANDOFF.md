@@ -198,6 +198,15 @@ Read this first, then `docs/BUILD_PLAN.md` (Phase 6) and the live-run notes in `
   spring 2027). Illustrator's MCP server has shipped (Illustrator 31) and is the `ai_beta_*`
   lane. UXP for After Effects is already in public beta (After Effects (Beta) 27.1), so it is
   not "coming soon"; spike 16, section 8, item 6 has the spike to run for it.
+- **Illustrator delegate errors (2026-12-17).** Every `ai_beta_*` failure is classified
+  (`classifyDelegateError`, `packages/server/src/drivers/illustrator-delegate.ts`) and says what
+  to do: unreachable, unauthorized (401), not-mcp, tool-missing, paused, rate-limited (with the
+  server's `Retry-After`), timeout (may have run). `ai_beta_status` reports the kind as `reason`
+  and flags incremental discovery. On the default URL a closed 18412 starts a key-free probe of the
+  next four ports. **Run live on Illustrator 31.0.1 (macOS, 2026-12-17):** real key, wrong key,
+  closed port, unknown tool, the key-free probe. **Unit-tested only:** paused, rate limit, timeout,
+  the port scan finding a server, incremental discovery. `docs/illustrator-beta.md`, "What an error
+  means".
 
 ## Working routine that saved the most time
 

@@ -25,6 +25,20 @@
   "coming soon": pass-through lanes for Adobe's own MCP servers in Photoshop, After Effects and
   Premiere Pro (private beta announced for early 2027) and UXP for Illustrator (public beta
   announced for spring 2027). Work on each starts once Adobe has it implemented and in beta.
+- The Illustrator delegate (`ai_beta_*`) now says what went wrong and what to do, in place of one
+  "could not reach" text for every failure: Illustrator closed or the server off (unreachable), a
+  stale or wrong key (HTTP 401), something other than an MCP server at the address (check
+  `illustratorUrl`), a tool this build does not have (run `ai_beta_list_tools`), a paused server
+  (resume it in the MCP & Tools pane), a rate limit (wait the server's `Retry-After`), and a timeout
+  (the call may have run; each call is one undo entry). `ai_beta_status` reports the kind as
+  `reason` and flags `incrementalDiscovery` when a build lists Adobe's three discovery meta-tools in
+  place of the flat set, with a `note` on how to drive them through `ai_beta_call`. When the URL is
+  the default and port 18412 does not answer, the delegate probes the next four ports with a
+  key-free `initialize` (Adobe's server picks its port from a range) and connects where a server
+  asks for a bearer token; a URL set by hand is never widened. The first four kinds were run live
+  against Illustrator 31.0.1 on macOS (2026-12-17); the paused, rate-limit, timeout and port-scan
+  paths are tested in code only. A tool-level failure keeps the connection; only a transport
+  failure drops it.
 
 **Fixed**
 
