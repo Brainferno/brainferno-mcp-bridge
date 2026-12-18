@@ -213,14 +213,23 @@ Read this first, then `docs/BUILD_PLAN.md` (Phase 6) and the live-run notes in `
   stand-in. **Unit-tested only:**
   paused, rate limit, timeout, a drop mid-call, the port scan finding a server, incremental
   discovery. `docs/illustrator-beta.md`, "What an error means".
+- **Handshake file keeper (2026-12-17).** `claude mcp get` and `claude mcp list` start a
+  short-lived server that used to write `bridge.json` over the live server's entry and remove it on
+  exit, leaving reloaded panels nothing (seen live with three windows open). The hub now checks the
+  file every 5 s: claims a missing one, replaces one whose owner is gone (pid dead or port
+  refusing), leaves a live owner's for 10 s and then takes it over, and rewrites its own when it
+  vanished (`checkHandshake` in `bridge/socket.ts`, helpers in `bridge/handshake.ts`). **Checked
+  with two real servers on a scratch HOME (macOS, 2026-12-17);** not yet against the real config
+  and running windows, which needs a server restart. `docs/quirks/handshake-file.md`.
 
 ## Working routine that saved the most time
 
 - Server change: `npm run build`, kill the running server, then `/mcp` → brainferno-adobe-bridge →
   reconnect in Claude Code. A plain reconnect reuses the old process.
 - **Kill the right server.** With more than one Claude Code window open, each runs its own
-  brainferno-adobe-bridge server, and the `pid` in `~/.brainferno-mcp-bridge/bridge.json` is simply the
-  server that started last — it may belong to another window. Find yours by its parent: the
+  brainferno-adobe-bridge server, and the `pid` in `~/.brainferno-mcp-bridge/bridge.json` is the
+  server that most recently passed its 10 s grace after starting (before 2026-12-17: the one
+  that started last) — it may belong to another window. Find yours by its parent: the
   `node …\packages\server\dist\index.js` process whose parent is this session's `claude.exe`
   (`Get-CimInstance Win32_Process` shows `ParentProcessId` and `CommandLine`). A panel stays on
   the server it already joined until it reconnects, so it may not be on the bridge.json one.
@@ -357,7 +366,8 @@ last Windows run, so step 6 is not optional.
    - `ae_render_comp` on a small comp — `aerenderExecutable` was rewritten.
    - `pp_list_export_presets` — `presetRoots` was restructured.
    - Kill and restart the server twice over and reload a panel — the handshake file is now only
-     removed by the instance that owns it.
+     removed by the instance that owns it, and a running server writes it again within 5 s when
+     it vanished (`docs/quirks/handshake-file.md`).
    - Ask the server its version (`/mcp` shows it, panels log `welcome: server X.Y.Z`): it must
      match the installed version, not `0.1.0`. That bug is fixed but was invisible for two
      releases.
