@@ -7,8 +7,9 @@ Seen live on macOS 26, 2026-12-17, while three brainferno-adobe-bridge servers r
 Code windows): no `bridge.json` at all, so a reloaded panel found nothing.
 
 - **`claude mcp get <name>` and `claude mcp list` start a short-lived server** to report
-  "Connected". It lives well under a second (the file was present for about 20 ms during `get`
-  and about 420 ms during `list`, polled at 20 ms). Before the fix it wrote its own entry over
+  "Connected". It lives well under a second: polled at 20 ms, the file showed for one tick or
+  not at all during `get` (three runs, the command itself taking 0.8 to 1.0 s) and for about
+  420 ms during `list`, so a few tens of milliseconds at most for `get`. Before the fix it wrote its own entry over
   the live server's and removed it on exit, as the ownership rule allows (the file was its own),
   so the long-lived servers' panels had no file until one of them restarted.
 - **The keeper, since the fix:** every hub checks the file at listen and then every 5 s

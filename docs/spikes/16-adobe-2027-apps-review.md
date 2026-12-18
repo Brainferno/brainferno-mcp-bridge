@@ -378,7 +378,8 @@ Code and docs, roughly in value order:
    starts a transient server to report "Connected", which writes the handshake file and removes
    it on exit. Connected panels keep their socket; a reloaded panel finds no file until the real
    server restarts. **Confirmed and fixed 2026-12-17** (branch `fix/handshake-guard`): the file
-   appeared and vanished during `claude mcp get` (about 20 ms) and `claude mcp list` (about 420 ms),
+   appeared and vanished during `claude mcp get` (a few tens of milliseconds at most: one 20 ms
+   poll tick or none, in three runs) and `claude mcp list` (about 420 ms),
    and the hub now keeps the file (claims a missing one, replaces a dead owner's, leaves a live
    owner's for 3 s before taking it over once, rewrites its own when it vanished); the check lives in
    `bridge/socket.ts` beside the write, not in `start.ts`. `docs/quirks/handshake-file.md`; (b) `panelsDir` prefers a `panels/` prepack
