@@ -314,3 +314,99 @@ describe("IllustratorDelegate: the port range after 18412", () => {
     expect(await message(delegate.call("Export", undefined))).toMatch(/18413/);
   });
 });
+
+describe("IllustratorDelegate: failures on a live connection", () => {
+  const resetDuringCall = (): Error => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }) });
+
+  it("an HTTP error on a cached connection drops it, so the next call dials again", async () => {
+    let first = true;
+    const factory = vi.fn(async () => fakeClient({ callTool: async () => { if (first) { first = false; throw httpError(500, "internal"); } return { content: [{ type: "text" as const, text: "ok" }] }; } }));
+    const delegate = new IllustratorDelegate({ url: "u", token: "k", clientFactory: factory });
+    expect(await kindOf(delegate.call("Export", undefined))).toBe("other");
+    expect((await delegate.call("Export", undefined)).content).toEqual([{ type: "text", text: "ok" }]);
+    expect(factory).toHaveBeenCalledTimes(2);
+  });
+
+  it("a connection that drops during a call says the call may have run, not that nothing ran, and dials again next time", async () => {
+    let first = true;
+    const factory = vi.fn(async () => fakeClient({ callTool: async () => { if (first) { first = false; throw resetDuringCall(); } return { content: [] }; } }));
+    const delegate = new IllustratorDelegate({ url: "u", token: "k", clientFactory: factory });
+    expect(await kindOf(delegate.call("Export", undefined))).toBe("unreachable");
+    first = true;
+    const text = await message(delegate.call("Export", undefined));
+    expect(text).toMatch(/may have run/);
+    expect(text).toMatch(/undo/i);
+    expect(text).not.toMatch(/nothing ran/i);
+    expect(text).not.toMatch(/ports/);
+    expect(factory).toHaveBeenCalledTimes(2);
+  });
+
+  it("a JSON-RPC error on a cached connection keeps it", async () => {
+    const factory = vi.fn(async () => fakeClient({ callTool: async () => { throw new McpError(-32603, "internal"); } }));
+    const delegate = new IllustratorDelegate({ url: "u", token: "k", clientFactory: factory });
+    await kindOf(delegate.call("Export", undefined));
+    await kindOf(delegate.call("Export", undefined));
+    expect(factory).toHaveBeenCalledTimes(1);
+  });
+
+  it("a 403 is reported with its own status", async () => {
+    expect(await message(failing(httpError(403, "forbidden")).call("Export", undefined))).toMatch(/HTTP 403/);
+  });
+
+  it("the echoed tool name is one line, capped and redacted", async () => {
+    const delegate = new IllustratorDelegate({ url: "u", token: "k", clientFactory: async () => fakeClient({ callTool: async () => { throw new McpError(-32601, "no"); } }) });
+    const text = await message(delegate.call("Bad\nName" + "x".repeat(500) + " ilst_" + "b".repeat(64), undefined));
+    expect(text).not.toMatch(/\n/);
+    expect(text).not.toMatch(/ilst_b/);
+    expect(text.length).toBeLessThan(400);
+  });
+
+  it("a Retry-After is forgotten once a later answer succeeds", async () => {
+    let hooks: DelegateClientHooks | undefined;
+    let step = 0;
+    const delegate = new IllustratorDelegate({
+      url: "u",
+      token: "k",
+      clientFactory: async (_u, _t, h) => {
+        hooks = h;
+        return fakeClient({
+          callTool: async () => {
+            step += 1;
+            if (step === 1) { hooks?.onResponse(429, new Headers({ "retry-after": "7" })); throw httpError(429, "rate limit"); }
+            if (step === 2) { hooks?.onResponse(200, new Headers()); return { content: [] }; }
+            throw new McpError(-32000, "Rate limit exceeded");
+          },
+        });
+      },
+    });
+    expect(await message(delegate.call("A", undefined))).toMatch(/\b7 s\b/);
+    await delegate.call("A", undefined);
+    expect(await message(delegate.call("A", undefined))).toMatch(/a few seconds/);
+  });
+});
+
+describe("IllustratorDelegate: the port range, limits", () => {
+  const port = (url: string) => Number(new URL(url).port);
+  const json401 = () => new Response(UNAUTH_BODY, { status: 401, headers: { "content-type": "application/json" } });
+
+  it("a port that answers 200 with JSON-RPC and no auth is not trusted with the key", async () => {
+    const probeFetch = (async (input: string | URL | Request) =>
+      port(String(input)) === 18413 ? new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }), { status: 200, headers: { "content-type": "application/json" } }) : Promise.reject(refused())) as typeof fetch;
+    const factory = vi.fn(async (_url: string) => { throw refused(); });
+    const delegate = new IllustratorDelegate({ url: DEFAULT_ILLUSTRATOR_MCP_URL, token: "k", clientFactory: factory, probeFetch });
+    expect(await kindOf(delegate.call("Export", undefined))).toBe("unreachable");
+    expect(factory.mock.calls.every(([url]) => port(url) === 18412)).toBe(true);
+  });
+
+  it("scans when the default port is held by something that is not an MCP server", async () => {
+    const probeFetch = (async (input: string | URL | Request) => (port(String(input)) === 18413 ? json401() : Promise.reject(refused()))) as typeof fetch;
+    const factory = vi.fn(async (url: string) => {
+      if (port(url) === 18413) return fakeClient();
+      throw new StreamableHTTPError(-1, "Unexpected content type: text/html");
+    });
+    const delegate = new IllustratorDelegate({ url: DEFAULT_ILLUSTRATOR_MCP_URL, token: "k", clientFactory: factory, probeFetch });
+    const status = await delegate.status();
+    expect(status.available).toBe(true);
+    expect(status.url).toBe("http://localhost:18413/v1/mcp");
+  });
+});

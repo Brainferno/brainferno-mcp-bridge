@@ -34,11 +34,13 @@
   `reason` and flags `incrementalDiscovery` when a build lists Adobe's three discovery meta-tools in
   place of the flat set, with a `note` on how to drive them through `ai_beta_call`. When the URL is
   the default and port 18412 does not answer, the delegate probes the next four ports with a
-  key-free `initialize` (Adobe's server picks its port from a range) and connects where a server
-  asks for a bearer token; a URL set by hand is never widened. The first four kinds were run live
-  against Illustrator 31.0.1 on macOS (2026-12-17); the paused, rate-limit, timeout and port-scan
-  paths are tested in code only. A tool-level failure keeps the connection; only a transport
-  failure drops it.
+  key-free `initialize` (Adobe's server picks its port from a range) and connects only where a
+  server answers that probe with a 401 asking for a bearer token; a URL set by hand is never
+  widened. Unreachable, unauthorized and tool-missing were run live against Illustrator 31.0.1
+  on macOS (2026-12-17), not-mcp against a local stand-in; the paused, rate-limit, timeout and
+  port-scan paths are tested in code only. A JSON-RPC error from a live connection keeps it; a
+  transport failure, or any HTTP-level error on a live connection, drops it, and a connection
+  that drops during a call says the call may have run.
 
 **Fixed**
 

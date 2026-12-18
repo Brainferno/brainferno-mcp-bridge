@@ -338,8 +338,12 @@ Code and docs, roughly in value order:
    key on the error text); an unknown tool is `McpError` -32601; a non-MCP answer is
    `StreamableHTTPError` -1 (content type) or the HTTP status; a modal dialog open in Illustrator is
    not an error but an `isError` result ("A modal dialog is open in Illustrator…"), passed through.
-   Not seen live: the rate limit (every burst call hit the open dialog first), the paused error, a
-   timeout, and a port other than 18412. Incremental discovery (`GetDomainTools`) is not expanded:
+   The server accepts any `Mcp-Session-Id` (a made-up one was echoed back and served), so a kept
+   connection does not wedge after an Illustrator restart; the driver still drops the connection
+   on any HTTP-level error from a live connection and keeps it on a JSON-RPC error, and a drop
+   mid-call reads as "may have run". `not-mcp` ran through the driver against a local stand-in
+   only. Not seen live: the rate limit (every burst call hit the open dialog first), the paused
+   error, a timeout, a drop mid-call, and a port other than 18412. Incremental discovery (`GetDomainTools`) is not expanded:
    `ai_beta_status` flags it and says to drive `GetDomainTools` and `ExecuteTool` through
    `ai_beta_call`, since neither shape has been seen live. Still open: the aliases
    `ai_adobe_status|list_tools|call` with the `ai_beta_*` names kept for a release (a naming

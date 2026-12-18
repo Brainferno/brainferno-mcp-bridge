@@ -134,6 +134,12 @@ function short(text: string): string {
   return clean.length > DETAIL_LIMIT ? clean.slice(0, DETAIL_LIMIT - 1) + "…" : clean;
 }
 
+const NAME_LIMIT = 80;
+function shortName(text: string): string {
+  const clean = oneLine(redactKnown(text)).trim();
+  return clean.length > NAME_LIMIT ? clean.slice(0, NAME_LIMIT - 1) + "…" : clean;
+}
+
 function* causes(error: unknown): Generator<unknown> {
   const seen = new Set<unknown>();
   let current: unknown = error;
@@ -150,7 +156,7 @@ function* causes(error: unknown): Generator<unknown> {
 export function classifyDelegateError(error: unknown): DelegateFailure {
   if (error instanceof StreamableHTTPError) {
     const code = error.code;
-    if (code === 401 || code === 403) return { kind: "unauthorized" };
+    if (code === 401 || code === 403) return { kind: "unauthorized", detail: `HTTP ${code}` };
     if (code === 429) return { kind: "rate-limited" };
     if (code === -1) return { kind: "not-mcp", detail: "not an MCP answer" };
     if (code === 404 || code === 405 || code === 415) return { kind: "not-mcp", detail: `HTTP ${code}` };
@@ -179,6 +185,8 @@ export function classifyDelegateError(error: unknown): DelegateFailure {
 
 interface MessageContext {
   url: string;
+  /** "connect": the call never reached Illustrator; "call": a live connection failed, so it may have. */
+  phase?: "connect" | "call";
   tool?: string;
   detail?: string;
   retryAfterSeconds?: number;
@@ -191,6 +199,12 @@ const PANE = "Illustrator's MCP & Tools (beta) pane";
 export function delegateErrorMessage(kind: DelegateErrorKind, ctx: MessageContext): string {
   switch (kind) {
     case "unreachable": {
+      if (ctx.phase === "call")
+        return (
+          `The connection to Illustrator's MCP server at ${ctx.url} dropped during the call. It may have run: each call is one undo ` +
+          "entry in Illustrator, so check the document (Edit > Undo names the entry) and call again only if the change is missing. " +
+          "If Illustrator was closed, open it again; the next call reconnects."
+        );
       const scanned =
         ctx.probedPorts !== undefined && ctx.probedPorts.length > 0
           ? ` No server answered on ports ${ctx.probedPorts[0]} to ${ctx.probedPorts[ctx.probedPorts.length - 1]} either.`
@@ -202,7 +216,7 @@ export function delegateErrorMessage(kind: DelegateErrorKind, ctx: MessageContex
     }
     case "unauthorized":
       return (
-        `Illustrator's MCP server at ${ctx.url} rejected the key (HTTP 401). Copy the current key from ${PANE} and run ` +
+        `Illustrator's MCP server at ${ctx.url} rejected the key (${ctx.detail ?? "unauthorized"}). Copy the current key from ${PANE} and run ` +
         "`npm run install-cc` (or set BRAINFERNO_MCP_ILLUSTRATOR_KEY): regenerating the key in Illustrator invalidates the old one, " +
         "and the release app and Illustrator (Beta) each have their own. Nothing ran."
       );
@@ -214,7 +228,7 @@ export function delegateErrorMessage(kind: DelegateErrorKind, ctx: MessageContex
       );
     case "tool-missing":
       return (
-        `Adobe's Illustrator MCP server has no tool named "${ctx.tool ?? "?"}" on this build. Run ai_beta_list_tools for the ` +
+        `Adobe's Illustrator MCP server has no tool named "${shortName(ctx.tool ?? "?")}" on this build. Run ai_beta_list_tools for the ` +
         "current names; the set depends on the Illustrator build and its flags. Nothing ran."
       );
     case "paused":
@@ -259,6 +273,10 @@ export class IllustratorDelegate {
   private lastRetryAfter: number | undefined;
   private readonly hooks: DelegateClientHooks = {
     onResponse: (status, headers) => {
+      if (status < 400) {
+        this.lastRetryAfter = undefined;
+        return;
+      }
       if (status !== 429) return;
       const n = Number(headers.get("retry-after"));
       this.lastRetryAfter = Number.isFinite(n) && n > 0 ? Math.ceil(n) : undefined;
@@ -294,11 +312,13 @@ export class IllustratorDelegate {
   private async dial(): Promise<DelegateClient> {
     const factory = this.options.clientFactory ?? defaultClientFactory;
     const url = this.url;
+    this.probedPorts = [];
     try {
       return await factory(url, this.options.token, this.hooks);
     } catch (error) {
       const failure = classifyDelegateError(error);
-      if (failure.kind === "unreachable" && this.resolvedUrl === undefined && this.options.url === DEFAULT_ILLUSTRATOR_MCP_URL) {
+      const scanWorthy = failure.kind === "unreachable" || failure.kind === "not-mcp";
+      if (scanWorthy && this.resolvedUrl === undefined && this.options.url === DEFAULT_ILLUSTRATOR_MCP_URL) {
         const found = await this.scanPorts();
         if (found !== undefined) {
           try {
@@ -306,18 +326,19 @@ export class IllustratorDelegate {
             this.resolvedUrl = found;
             return client;
           } catch (second) {
-            throw this.fail(classifyDelegateError(second), { url: found });
+            throw this.fail(classifyDelegateError(second), { url: found, phase: "connect" });
           }
         }
       }
-      throw this.fail(failure, { url });
+      throw this.fail(failure, { url, phase: "connect" });
     }
   }
 
   /**
    * Probe the ports after the configured one with an unauthenticated `initialize`: the key never
-   * goes to an address that has not answered as Illustrator's server. A server that answers 401
-   * with a JSON-RPC body asking for a bearer token, or 200 with a JSON-RPC body, counts.
+   * goes to an address that has not answered as Illustrator's server, which is a 401 with a
+   * JSON-RPC body asking for a bearer token (seen live on 31.0.1). A server that answers
+   * without asking for a key is not trusted with ours.
    */
   private async scanPorts(): Promise<string | undefined> {
     const count = this.options.fallbackPorts ?? DEFAULT_FALLBACK_PORTS;
@@ -325,7 +346,6 @@ export class IllustratorDelegate {
     const timeoutMs = this.options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
     const base = new URL(this.options.url);
     const basePort = Number(base.port);
-    this.probedPorts = [];
     if (count <= 0 || !Number.isInteger(basePort)) return undefined;
     for (let port = basePort + 1; port <= basePort + count; port++) {
       const candidate = new URL(base);
@@ -344,8 +364,7 @@ export class IllustratorDelegate {
           signal: AbortSignal.timeout(timeoutMs),
         });
         const body = await response.text().catch(() => "");
-        const jsonRpc = /"jsonrpc"/.test(body);
-        if ((response.status === 401 && jsonRpc && /bearer token|unauthori[sz]ed/i.test(body)) || (response.ok && jsonRpc)) {
+        if (response.status === 401 && /"jsonrpc"/.test(body) && /bearer token|unauthori[sz]ed/i.test(body)) {
           log.info(`illustrator delegate: the default port did not answer; a server answers on port ${port}`);
           return candidate.toString();
         }
@@ -356,16 +375,22 @@ export class IllustratorDelegate {
     return undefined;
   }
 
-  /** Build the error for a failure, dropping the connection first when the transport is at fault. */
-  private fail(failure: DelegateFailure, ctx: Omit<MessageContext, "detail">): DelegateError {
+  /**
+   * Build the error for a failure, dropping the connection first when the transport is at fault:
+   * a transport kind in either phase, or any HTTP-level error on a live connection (a stale
+   * session, a restarted server). A JSON-RPC error from a live connection keeps it.
+   */
+  private fail(failure: DelegateFailure, ctx: Omit<MessageContext, "detail">, httpLevel = false): DelegateError {
     const transport = TRANSPORT_KINDS.has(failure.kind);
-    if (transport) this.reset(failure.kind === "unreachable");
-    log.warn(`illustrator delegate: ${failure.kind}`);
+    if (transport || httpLevel) this.reset(failure.kind === "unreachable");
+    log.warn(`illustrator delegate: ${failure.kind} (${ctx.phase ?? "connect"})`);
+    const retryAfter = failure.kind === "rate-limited" ? this.lastRetryAfter : undefined;
+    if (failure.kind === "rate-limited") this.lastRetryAfter = undefined;
     const message = delegateErrorMessage(failure.kind, {
       ...ctx,
       detail: failure.detail,
-      retryAfterSeconds: failure.kind === "rate-limited" ? this.lastRetryAfter : undefined,
-      probedPorts: failure.kind === "unreachable" ? this.probedPorts : undefined,
+      retryAfterSeconds: retryAfter,
+      probedPorts: failure.kind === "unreachable" && ctx.phase !== "call" ? this.probedPorts : undefined,
     });
     return transport ? new DelegateUnavailableError(failure.kind, message) : new DelegateError(failure.kind, message);
   }
@@ -378,9 +403,10 @@ export class IllustratorDelegate {
     if (client !== undefined) void client.close().catch(() => {});
   }
 
+  /** A failure from a live connection (the connect phase already threw a DelegateError). */
   private rethrow(error: unknown, tool?: string): never {
     if (error instanceof DelegateError) throw error;
-    throw this.fail(classifyDelegateError(error), { url: this.url, tool });
+    throw this.fail(classifyDelegateError(error), { url: this.url, phase: "call", tool }, error instanceof StreamableHTTPError);
   }
 
   /** Reachability probe — never throws; safe as the agent's first diagnostic. */
@@ -399,7 +425,8 @@ export class IllustratorDelegate {
         ...(this.probedPorts.length > 0 ? { probedPorts: [...this.probedPorts] } : {}),
       };
     } catch (error) {
-      const failure = error instanceof DelegateError ? error : this.fail(classifyDelegateError(error), { url: this.url });
+      const failure =
+        error instanceof DelegateError ? error : this.fail(classifyDelegateError(error), { url: this.url, phase: "call" }, error instanceof StreamableHTTPError);
       return {
         available: false,
         url: this.url,

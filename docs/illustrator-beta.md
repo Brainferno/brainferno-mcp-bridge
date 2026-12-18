@@ -85,16 +85,22 @@ Every failure says what happened and what to do next, and `ai_beta_status` repor
 | `rate-limited` | The per-tool rate limit; the message carries the server's `Retry-After`. | Wait that long and call again. |
 | `timeout` | The call timed out and **may have run** (each call is one undo entry). | Check the document; call again only if the change is missing. |
 
-"Nothing ran" in a message means the call never reached Illustrator. A tool-level failure keeps the
-connection; only a transport failure drops it, and the next call reconnects.
+"Nothing ran" in a message means the call never reached Illustrator; a connection that drops
+during a call says instead that the call may have run. A JSON-RPC error from a live connection
+keeps it; a transport failure, or any HTTP-level error on a live connection, drops it, and the
+next call reconnects. (Seen live on 31.0.1: the server accepts any `Mcp-Session-Id`, so a
+restarted Illustrator does not wedge a kept connection; the client still drops on any HTTP error.)
 
 **The port range.** Adobe's server picks its port from a range that starts at 18412 and moves on
 when a port is taken. When the URL is the default and 18412 does not answer, the delegate probes
 the next four ports with a key-free `initialize` (the server answers one with a JSON-RPC 401 that
-asks for a bearer token) and connects where such a server answers; `ai_beta_status` then shows the
-address in use and the ports it probed. The key never goes to a port that has not answered that
-way, and a URL set by hand is never widened. Not seen live yet: Illustrator on a port other than
-18412.
+asks for a bearer token) and connects only where a server answers that way; `ai_beta_status` then
+shows the address in use and the ports it probed. The same scan runs when something that is not an
+MCP server holds 18412. The key never goes to a port that did not ask for one, and a URL set by
+hand is never widened. Two limits: a second Illustrator (the Beta, say) holding 18412 with its own
+key reads as a rejected key, not as a reason to scan, so set `illustratorUrl` to the address the
+right app's pane shows; and the range's bounds are not known, so four ports is a guess. Not seen
+live yet: Illustrator on a port other than 18412.
 
 **Incremental discovery.** A build with Adobe's `EnableMCPIncrementalDiscovery` flag lists three
 meta-tools (`GetDocumentContext`, `GetDomainTools`, `ExecuteTool`) in place of the flat set.
@@ -132,9 +138,10 @@ whichever app holds the key you pasted.
 - Illustrator 31.0.1 (macOS), 2026-12-15: `ai_beta_status` and `ai_beta_list_tools` with the
   release key; one tool new since the sweep (`FindObjects`), none of the drawing tools exposed.
   Details: `docs/spikes/16-adobe-2027-apps-review.md`, section 4.
-- Illustrator 31.0.1 (macOS), 2026-12-17: the classified errors, through the driver: the real key
-  (47 tools, flat set), a wrong key (`unauthorized`), a closed port (`unreachable`, no scan for a
-  URL set by hand), an unknown tool (`tool-missing`), and the key-free probe against the live
-  server (a JSON-RPC 401 asking for a bearer token). A modal dialog open in Illustrator came back
-  as an `isError` result, passed through. Not run live: paused, rate limit, timeout, the port scan
-  finding a server. Details: spike 16, section 8, item 1.
+- Illustrator 31.0.1 (macOS), 2026-12-17: the classified errors, through the built driver: the
+  real key (47 tools, flat set), a wrong key (`unauthorized`), a closed port (`unreachable`, no
+  scan for a URL set by hand), an unknown tool (`tool-missing`), and the key-free probe against
+  the live server (a JSON-RPC 401 asking for a bearer token); `not-mcp` against a local stand-in
+  that answers HTML, not against Illustrator. A modal dialog open in Illustrator came back as an
+  `isError` result, passed through. Not run live: paused, rate limit, timeout, a connection that
+  drops mid-call, the port scan finding a server. Details: spike 16, section 8, item 1.
