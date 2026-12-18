@@ -217,8 +217,9 @@ Read this first, then `docs/BUILD_PLAN.md` (Phase 6) and the live-run notes in `
   short-lived server that used to write `bridge.json` over the live server's entry and remove it on
   exit, leaving reloaded panels nothing (seen live with three windows open). The hub now checks the
   file every 5 s: claims a missing one, replaces one whose owner is gone (pid dead or port
-  refusing), leaves a live owner's for 10 s and then takes it over, and rewrites its own when it
-  vanished (`checkHandshake` in `bridge/socket.ts`, helpers in `bridge/handshake.ts`). **Checked
+  refusing), leaves a live owner's for 3 s and then takes it over once (a hub that has held the
+  file never takes it from another live server), and rewrites its own when it vanished
+  (`checkHandshake` in `bridge/socket.ts`, helpers in `bridge/handshake.ts`). **Checked
   with two real servers on a scratch HOME (macOS, 2026-12-17);** not yet against the real config
   and running windows, which needs a server restart. `docs/quirks/handshake-file.md`.
 
@@ -228,11 +229,14 @@ Read this first, then `docs/BUILD_PLAN.md` (Phase 6) and the live-run notes in `
   reconnect in Claude Code. A plain reconnect reuses the old process.
 - **Kill the right server.** With more than one Claude Code window open, each runs its own
   brainferno-adobe-bridge server, and the `pid` in `~/.brainferno-mcp-bridge/bridge.json` is the
-  server that most recently passed its 10 s grace after starting (before 2026-12-17: the one
+  server that most recently passed its 3 s grace after starting (before 2026-12-17: the one
   that started last) — it may belong to another window. Find yours by its parent: the
   `node …\packages\server\dist\index.js` process whose parent is this session's `claude.exe`
   (`Get-CimInstance Win32_Process` shows `ParentProcessId` and `CommandLine`). A panel stays on
   the server it already joined until it reconnects, so it may not be on the bridge.json one.
+  Since 2026-12-17, when a server exits the next older one takes the file back within about 5 s,
+  so a panel that reconnects in that window, or a Connect pressed within 3 s of a restart, joins
+  the other window's server (`docs/quirks/handshake-file.md`).
 - **Shared mode runs one server per machine.** Only one process can hold the shared port
   (`httpPort`), so a second Claude Code window's server stops at start ("failed to connect"
   in `/mcp`). Its log line names the pid that holds the port; it leaves `bridge.json` alone

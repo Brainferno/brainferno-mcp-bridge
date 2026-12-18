@@ -380,7 +380,7 @@ Code and docs, roughly in value order:
    server restarts. **Confirmed and fixed 2026-12-17** (branch `fix/handshake-guard`): the file
    appeared and vanished during `claude mcp get` (about 20 ms) and `claude mcp list` (about 420 ms),
    and the hub now keeps the file (claims a missing one, replaces a dead owner's, leaves a live
-   owner's for 10 s before taking it over, rewrites its own when it vanished); the check lives in
+   owner's for 3 s before taking it over once, rewrites its own when it vanished); the check lives in
    `bridge/socket.ts` beside the write, not in `start.ts`. `docs/quirks/handshake-file.md`; (b) `panelsDir` prefers a `panels/` prepack
    copy under `packages/server` when one exists, so in a dev clone with a stale, gitignored
    `packages/server/panels/` from an old `npm pack` the CEP symlink pointed at a 0.2.0 panel. Prefer

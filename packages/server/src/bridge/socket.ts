@@ -75,7 +75,10 @@ export interface BridgeServerOptions {
    * one left alone until `handshakeGraceMs` has passed since this hub started listening.
    */
   handshakeCheckIntervalMs?: number;
-  /** How long a live owner keeps the handshake file before this hub takes it over (default 10 s). */
+  /**
+   * How long a live owner keeps the handshake file before this hub takes it over, once (default
+   * 3 s; a hub that has held the file never takes it from another live server).
+   */
   handshakeGraceMs?: number;
   /** Extra Origins to accept, beyond loopback origins and the no-Origin case. */
   allowedOrigins?: string[];
@@ -86,13 +89,16 @@ export interface BridgeServerOptions {
 }
 
 /**
- * What one handshake check did. "off": insecure mode or no file path. "lost": the file appeared
- * between the read and the claim; the next check reads it.
+ * What one handshake check did. "off": insecure mode or no file path. "lost": the file changed
+ * under the check (appeared before the claim, or was rewritten during the liveness probe); the
+ * next check reads it. "yielded": another live server holds it and this hub, having held the file
+ * or taken it over once already, leaves it to them.
  */
-export type HandshakeCheck = "claimed" | "kept" | "replaced" | "deferred" | "taken" | "lost" | "closed" | "off";
+export type HandshakeCheck = "claimed" | "kept" | "replaced" | "deferred" | "taken" | "yielded" | "lost" | "closed" | "off";
 
 const DEFAULT_HANDSHAKE_CHECK_INTERVAL_MS = 5_000;
-const DEFAULT_HANDSHAKE_GRACE_MS = 10_000;
+/** Short-lived servers (`claude mcp get`, `claude mcp list`) held the file for under half a second when measured. */
+const DEFAULT_HANDSHAKE_GRACE_MS = 3_000;
 
 /**
  * Accepts panel connections and routes commands to whichever application each
@@ -125,9 +131,13 @@ export class BridgeServer {
   private readonly handshakeCheckIntervalMs: number;
   private readonly handshakeGraceMs: number;
   private handshakeTimer?: NodeJS.Timeout;
+  private handshakeGraceTimer?: NodeJS.Timeout;
   private handshakeCheck: Promise<HandshakeCheck> | null = null;
   private listeningAt = 0;
   private handshakeDeferralLogged = false;
+  private handshakeErrorLogged = false;
+  /** Set once this hub has written the file for itself: from then on a live other owner keeps it. */
+  private handshakeHeld = false;
 
   constructor(private readonly options: BridgeServerOptions) {
     this.insecure = options.insecure === true;
@@ -250,14 +260,22 @@ export class BridgeServer {
       );
       return;
     }
-    if (this.options.handshakeFilePath !== undefined) {
+    if (this.handshakePath() !== undefined) {
       this.listeningAt = Date.now();
       void this.checkHandshake();
       if (this.handshakeCheckIntervalMs > 0) {
         this.handshakeTimer = setInterval(() => void this.checkHandshake(), this.handshakeCheckIntervalMs);
         this.handshakeTimer.unref();
       }
+      // One check right when the grace ends, so a takeover does not wait for the next tick.
+      this.handshakeGraceTimer = setTimeout(() => void this.checkHandshake(), this.handshakeGraceMs + 10);
+      this.handshakeGraceTimer.unref();
     }
+  }
+
+  private handshakePath(): string | undefined {
+    const path = this.options.handshakeFilePath;
+    return path === undefined || path === "" ? undefined : path;
   }
 
   private ownHandshake(): Handshake {
@@ -270,18 +288,22 @@ export class BridgeServer {
    * this hub, as it does when the short-lived server behind `claude mcp get` or `claude mcp list`
    * writes its own entry and removes it on exit), a file whose owner is gone (pid dead, or its port
    * refusing) is replaced, and a live owner keeps it until `handshakeGraceMs` has passed since this
-   * hub started listening, after which this hub takes it over: the newest long-lived server gets the
-   * panels on their next reload, as before, while a short-lived one never does. Runs at listen, on
-   * the check timer, and on demand; at most one check is in flight, and a second caller shares it.
-   * Never throws.
+   * hub started listening, after which this hub takes it over, once: the newest long-lived server
+   * gets the panels on their next reload, as before, while a short-lived one never does. A hub that
+   * has held the file never takes it from another live server, so two long-lived servers do not
+   * pass it back and forth. Runs at listen, when the grace ends, on the check timer, and on
+   * demand; at most one check is in flight, and a second caller shares it. Never throws.
    */
   checkHandshake(): Promise<HandshakeCheck> {
-    if (this.insecure || this.options.handshakeFilePath === undefined) return Promise.resolve("off");
+    if (this.insecure || this.handshakePath() === undefined) return Promise.resolve("off");
     if (this.closed) return Promise.resolve("closed");
     if (this.handshakeCheck === null) {
       this.handshakeCheck = this.runHandshakeCheck()
         .catch((error: unknown): HandshakeCheck => {
-          log.error("handshake file check failed", error);
+          if (!this.handshakeErrorLogged) {
+            this.handshakeErrorLogged = true;
+            log.error("handshake file check failed (reported once)", error);
+          }
           return "lost";
         })
         .finally(() => {
@@ -292,17 +314,19 @@ export class BridgeServer {
   }
 
   private async runHandshakeCheck(): Promise<HandshakeCheck> {
-    const path = this.options.handshakeFilePath as string;
+    const path = this.handshakePath() as string;
     const own = this.ownHandshake();
     const current = readHandshake(path);
     if (current === null) {
       if (existsSync(path)) {
         // Unreadable: not a handshake of ours, or junk. Replace it so the panels can read something.
         writeHandshake(path, own);
+        this.handshakeHeld = true;
         log.info(`handshake written to ${path} (over an unreadable file)`);
         return "replaced";
       }
       if (!claimHandshake(path, own)) return "lost";
+      this.handshakeHeld = true;
       log.info(`handshake written to ${path}`);
       return "claimed";
     }
@@ -313,11 +337,15 @@ export class BridgeServer {
     }
     const alive = await handshakeOwnerAlive(current);
     if (this.closed) return "closed";
+    const again = readHandshake(path);
+    if (again === null || again.pid !== current.pid || again.port !== current.port) return "lost";
     if (!alive) {
       writeHandshake(path, own);
+      this.handshakeHeld = true;
       log.info(`handshake written to ${path} (its owner, pid ${current.pid} on port ${current.port}, is gone)`);
       return "replaced";
     }
+    if (this.handshakeHeld) return "yielded";
     if (Date.now() - this.listeningAt < this.handshakeGraceMs) {
       if (!this.handshakeDeferralLogged) {
         this.handshakeDeferralLogged = true;
@@ -329,6 +357,7 @@ export class BridgeServer {
       return "deferred";
     }
     writeHandshake(path, own);
+    this.handshakeHeld = true;
     log.warn(
       `took over ${path} from another bridge (pid ${current.pid}, port ${current.port}); ` +
         "panels will connect here after they are reloaded, and that server keeps the ones it has",
@@ -637,6 +666,7 @@ export class BridgeServer {
     this.closed = true;
     if (this.heartbeat !== undefined) clearInterval(this.heartbeat);
     if (this.handshakeTimer !== undefined) clearInterval(this.handshakeTimer);
+    if (this.handshakeGraceTimer !== undefined) clearTimeout(this.handshakeGraceTimer);
     for (const state of this.states.values()) {
       clearTimeout(state.authTimer);
       for (const [, pending] of state.pending) {
@@ -648,8 +678,9 @@ export class BridgeServer {
     for (const socket of this.panels.values()) socket.close();
     this.panels.clear();
     this.states.clear();
-    if (!this.insecure && this.options.handshakeFilePath !== undefined) {
-      removeHandshake(this.options.handshakeFilePath);
+    const handshakePath = this.handshakePath();
+    if (!this.insecure && handshakePath !== undefined) {
+      removeHandshake(handshakePath);
     }
     await new Promise<void>((resolve) => this.wss.close(() => resolve()));
   }

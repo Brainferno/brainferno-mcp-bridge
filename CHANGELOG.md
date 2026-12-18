@@ -52,9 +52,11 @@
   "Connected"; it wrote its own entry over the live server's and removed it on exit, so reloaded
   panels found nothing until a server restarted (seen with three Claude Code windows open, macOS,
   2026-12-17). The hub now keeps the file: it claims a missing one, replaces one whose owner is
-  gone (pid dead or port refusing), leaves a live owner's alone for 10 s and then takes it over
-  (the newest long-lived server still gets the panels, as before), and writes its entry again
-  when the file vanished under it, checking every 5 s. Checked with two real servers on a scratch
+  gone (pid dead or port refusing), leaves a live owner's alone for 3 s and then takes it over
+  once (the newest long-lived server still gets the panels, as before; a server that has held the
+  file never takes it from another live one), and writes its entry again when the file vanished
+  under it, checking every 5 s. With several windows open, a panel that reconnects within 5 s of
+  a server's exit joins the other window's server. Checked with two real servers on a scratch
   HOME; `docs/quirks/handshake-file.md`.
 
 - The packaging notes said that a `.ccx` needs Adobe's own signer and that this is why a
