@@ -249,6 +249,11 @@ export function delegateErrorMessage(kind: DelegateErrorKind, ctx: MessageContex
       return `Adobe's Illustrator MCP server is rate-limiting this tool. Wait ${wait} and call it again. Nothing ran.`;
     }
     case "timeout":
+      if (ctx.phase === "read")
+        return (
+          "Adobe's Illustrator MCP server did not answer in time. Nothing changed: this was a read. Illustrator may be busy or " +
+          "showing a dialog; check it and try again."
+        );
       return (
         "The call to Adobe's Illustrator MCP server timed out. It may have run: each call is one undo entry in Illustrator, so " +
         "check the document (Edit > Undo names the entry) and call again only if the change is missing."
@@ -396,6 +401,7 @@ export class IllustratorDelegate {
     if (transport || httpLevel) this.reset(failure.kind === "unreachable");
     // Adobe's server answers with `connection: close`, so a cached client opens a new TCP connection per
     // request: a closed Illustrator shows up as a refused connection on a live client too, and nothing ran.
+    const dialing = (ctx.phase ?? "connect") === "connect";
     if (ctx.phase === "call" && failure.refused) ctx = { ...ctx, phase: "connect" };
     log.warn(`illustrator delegate: ${failure.kind} (${ctx.phase ?? "connect"})`);
     const retryAfter = failure.kind === "rate-limited" ? this.lastRetryAfter : undefined;
@@ -404,7 +410,7 @@ export class IllustratorDelegate {
       ...ctx,
       detail: failure.detail,
       retryAfterSeconds: retryAfter,
-      probedPorts: failure.kind === "unreachable" && (ctx.phase ?? "connect") === "connect" ? this.probedPorts : undefined,
+      probedPorts: failure.kind === "unreachable" && dialing ? this.probedPorts : undefined,
     });
     return transport ? new DelegateUnavailableError(failure.kind, message) : new DelegateError(failure.kind, message);
   }

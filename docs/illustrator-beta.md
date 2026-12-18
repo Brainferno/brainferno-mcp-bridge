@@ -83,7 +83,7 @@ Every failure says what happened and what to do next, and `ai_beta_status` repor
 | `tool-missing` | This build has no tool of that name. | Run `ai_beta_list_tools`; the set depends on the build and its flags. |
 | `paused` | The server says it is paused. | Resume it in the pane, then call again. |
 | `rate-limited` | The per-tool rate limit; the message carries the server's `Retry-After`. | Wait that long and call again. |
-| `timeout` | The call timed out and **may have run** (each call is one undo entry). | Check the document; call again only if the change is missing. |
+| `timeout` | A tool call timed out and **may have run** (each call is one undo entry); a timed-out status or list changed nothing. | Check the document; call again only if the change is missing. |
 
 "Nothing ran" in a message means the call never reached Illustrator. Only a connection that drops
 in the middle of a tool call (a reset, a hang-up) says instead that the call may have run: a

@@ -435,3 +435,31 @@ describe("IllustratorDelegate: Illustrator closed while a connection is cached",
     expect(await message(delegate.listTools())).not.toMatch(/may have run|undo/i);
   });
 });
+
+describe("IllustratorDelegate: wording on a cached connection, limits", () => {
+  it("a refused call on a port the scan found does not repeat the scan's ports", async () => {
+    const port = (url: string) => Number(new URL(url).port);
+    const probeFetch = (async (input: string | URL | Request) =>
+      port(String(input)) === 18414 ? new Response(UNAUTH_BODY, { status: 401, headers: { "content-type": "application/json" } }) : Promise.reject(refused())) as typeof fetch;
+    let calls = 0;
+    const factory = vi.fn(async (url: string) => {
+      if (port(url) !== 18414) throw refused();
+      return fakeClient({ callTool: async () => { calls += 1; if (calls === 1) return { content: [] }; throw refused(); } });
+    });
+    const delegate = new IllustratorDelegate({ url: DEFAULT_ILLUSTRATOR_MCP_URL, token: "k", clientFactory: factory, probeFetch });
+    await delegate.call("Export", undefined);
+    const text = await message(delegate.call("Export", undefined));
+    expect(text).toMatch(/18414/);
+    expect(text).not.toMatch(/ports/);
+    expect(text).toMatch(/nothing ran/i);
+  });
+
+  it("a timeout during status or listTools never says the call may have run", async () => {
+    const delegate = new IllustratorDelegate({ url: "u", token: "k", clientFactory: async () => fakeClient({ listTools: async () => { throw new McpError(-32001, "Request timed out"); } }) });
+    const status = await delegate.status();
+    expect(status.reason).toBe("timeout");
+    expect(status.message).not.toMatch(/may have run|undo/i);
+    expect(status.message).toMatch(/nothing (ran|changed)/i);
+    expect(await message(delegate.listTools())).not.toMatch(/may have run|undo/i);
+  });
+});

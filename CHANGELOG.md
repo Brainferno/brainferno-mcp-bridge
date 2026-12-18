@@ -42,7 +42,8 @@
   transport failure, or any HTTP-level error on a live connection, drops it. A connection that
   drops during a tool call says the call may have run; a refused connection (Illustrator closed
   under a cached connection, the usual case since Adobe's server closes the TCP connection after
-  every answer) and any failure of `ai_beta_status` or `ai_beta_list_tools` say nothing ran.
+  every answer) and any failure of `ai_beta_status` or `ai_beta_list_tools` say nothing ran, a
+  timeout on those two included.
 
 **Fixed**
 
