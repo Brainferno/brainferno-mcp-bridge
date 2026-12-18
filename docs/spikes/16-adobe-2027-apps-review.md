@@ -345,7 +345,11 @@ Code and docs, roughly in value order:
    closed Illustrator reads as `ECONNREFUSED` on a cached client too; that reads as "not
    answering … Nothing ran" (checked against an SDK stand-in stopped between two calls), and only a
    reset or hang-up in the middle of a tool call reads as "may have run". `not-mcp` ran through the driver against a local stand-in
-   only. Not seen live: the rate limit (every burst call hit the open dialog first), the paused
+   only. A second burst with the dialog closed (Dec 17, 2026: 60 `ListDocuments` calls in a row in
+   54 ms, then 40 at once) hit no rate limit at all; the server's concurrency cap answered 7 of the
+   40 parallel calls with an ordinary `isError` result, "Server busy: too many concurrent tool
+   executions in progress", which the delegate passes through. So the rate limit, if it exists for
+   read tools, is above 100 calls in a few seconds. Not seen live: the rate limit, the paused
    error, a timeout, a drop mid-call, and a port other than 18412. Incremental discovery (`GetDomainTools`) is not expanded:
    `ai_beta_status` flags it and says to drive `GetDomainTools` and `ExecuteTool` through
    `ai_beta_call`, since neither shape has been seen live. Still open: the aliases

@@ -147,6 +147,9 @@ whichever app holds the key you pasted.
   the live server (a JSON-RPC 401 asking for a bearer token); `not-mcp` against a local stand-in
   that answers HTML, not against Illustrator. A modal dialog open in Illustrator came back as an
   `isError` result, passed through. A real MCP stand-in (the SDK's server) stopped between two
-  calls on one cached connection read as "not answering … Nothing ran". Not run live: paused,
-  rate limit, timeout, a connection that drops mid-call, the port scan finding a server. Details:
-  spike 16, section 8, item 1.
+  calls on one cached connection read as "not answering … Nothing ran". With the dialog closed, a
+  burst of 100 read-only calls (60 in a row, then 40 at once) hit no rate limit; 7 of the 40
+  parallel calls came back as an ordinary `isError` result, "Server busy: too many concurrent tool
+  executions in progress", passed through unchanged, so a model can simply call again. Not run
+  live: paused, rate limit, timeout, a connection that drops mid-call, the port scan finding a
+  server. Details: spike 16, section 8, item 1.
