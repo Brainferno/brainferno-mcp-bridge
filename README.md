@@ -117,11 +117,12 @@ dropped over the picture, ripple remove, move, trim, rename, transitions, effect
 keyframes (Motion, Opacity, any applied effect), markers, frame preview, export preset
 search, and export (in Premiere or handed to Media Encoder).
 
-### Illustrator — 7 tools + Adobe's own 46
+### Illustrator — 7 tools + Adobe's own
 Create documents, draw shapes (rect, ellipse, line, polygon, star) and text, save `.ai`,
 export artboards (PNG/JPG/SVG), preview. Plus a pass-through to Adobe's built-in
-Illustrator MCP server (artboards, alignment, appearance, structure, export, preflight… —
-all 46 verified) when you give it your Illustrator key.
+Illustrator MCP server (in the shipping app since Illustrator 31: artboards, alignment,
+appearance, structure, export, preflight… — how many tools depends on the build and its
+flags) when you give it your Illustrator key.
 
 ### Audition — 12 tools
 App and document state, 600+ menu commands (list and run), Favorites (apply a saved
@@ -365,7 +366,7 @@ The wire protocol is documented in [`docs/protocol.md`](docs/protocol.md).
 | `ae_*` (38) | After Effects | The typed tools: project/comps/footage, PSD/AI import as comp, layers of every kind (by index or by name), find layers, shapes and masks, keyframes + easing, expressions, effects + params, layer styles, text, markers, Essential Graphics, frame preview, render queue, headless aerender, several edits as one undo step (`ae_batch`), Edit > Undo / Redo; the gated `ae_run_script` has its own row (below) — [live run](docs/spikes/06-aftereffects-tools-live.md) |
 | `pp_*` (29) | Premiere Pro | Project/sequences/items, get_sequence (tracks + clips), import, create sequence from media, insert/overwrite, ripple remove, move/trim/props, transitions, effects + keyframes, markers, frame preview, export presets, export in-app or to Media Encoder — [live run](docs/spikes/07-premiere-tools-live.md) |
 | `ai_*` (7) | Illustrator | Documents, shapes, text, save, export artboard, preview (panel-less) |
-| `ai_beta_status` · `ai_beta_list_tools` · `ai_beta_call` | Illustrator (Adobe's MCP) | Pass-through to Adobe's 46 Illustrator tools — needs a key ([docs](docs/illustrator-beta.md), [sweep](docs/spikes/12-illustrator-beta-sweep.md)) |
+| `ai_beta_status` · `ai_beta_list_tools` · `ai_beta_call` | Illustrator (Adobe's MCP) | Pass-through to Adobe's own Illustrator MCP tools (Illustrator 31 or later; the count depends on the build) — needs a key ([docs](docs/illustrator-beta.md), [sweep](docs/spikes/12-illustrator-beta-sweep.md)) |
 | `au_*` (12) | Audition | App/document state, 600+ menu commands, Favorites, markers, transport, open/save/export, API dump — [live run](docs/spikes/08-audition-tools-live.md) |
 | `ame_*` (6) | Media Encoder (headless) | Encode media / `.prproj` sequence / FCP XML with an `.epr` preset; status, history, cancel, service start/stop — [live run](docs/spikes/10-media-encoder-live.md), [macOS](docs/spikes/13-macos-live.md) |
 | `audio_*` (9) | ffmpeg | Probe, R128 measure + two-pass normalize, convert/extract, trim, trim silence, denoise, mix, waveform image |

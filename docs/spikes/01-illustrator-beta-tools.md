@@ -1,5 +1,8 @@
 # Spike: Adobe Illustrator (Beta) built-in MCP — live tool inventory
 
+> Superseded for the shipping app by [spike 16](16-adobe-2027-apps-review.md) (Illustrator 31.0.1,
+> 2026-12-15): the server now ships in the release build. This is the Beta 30.x record.
+
 Date: 2026-08-26. Machine: Windows 11. Illustrator (Beta) MCP at `http://localhost:18412/v1/mcp`.
 Probed with our delegate (`src/drivers/illustrator-delegate.ts`). Status: **reachable**, **46 tools**.
 

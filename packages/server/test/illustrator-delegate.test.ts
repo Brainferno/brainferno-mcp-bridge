@@ -71,6 +71,22 @@ describe("IllustratorDelegate", () => {
     expect(status.url).toBe("http://down/mcp");
   });
 
+  it("the unreachable hint names the shipping Illustrator and its MCP & Tools pane, not the Beta", async () => {
+    // Illustrator 31 (the 2027 release) ships the server; the Beta-only wording sent users to an app
+    // that may no longer be installed (spike 16, 2026-12-15).
+    const delegate = new IllustratorDelegate({
+      url: "u",
+      token: "k",
+      clientFactory: async () => {
+        throw new Error("connect ECONNREFUSED");
+      },
+    });
+    const message = await delegate.call("Export", undefined).then(() => "", (e: Error) => e.message);
+    expect(message).toMatch(/Illustrator 31/);
+    expect(message).toMatch(/MCP & Tools/);
+    expect(message).not.toMatch(/\(Beta\)|30\.4|Illustrator Beta/);
+  });
+
   it("call rejects with an actionable DelegateUnavailableError when unreachable", async () => {
     const delegate = new IllustratorDelegate({
       url: "u",

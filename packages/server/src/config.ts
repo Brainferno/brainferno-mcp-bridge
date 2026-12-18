@@ -98,10 +98,10 @@ export interface Config {
    * Origin here once a spike establishes what it sends.
    */
   allowedOrigins: string[];
-  /** Adobe's official Illustrator (Beta) MCP endpoint the delegate lane dials. */
+  /** Adobe's official Illustrator MCP endpoint the delegate lane dials (in the shipping app since Illustrator 31). */
   illustratorMcpUrl: string;
   /**
-   * Bearer key for Adobe's Illustrator (Beta) MCP server. Empty disables the
+   * Bearer key for Adobe's Illustrator MCP server. Empty disables the
    * delegate lane. A capability key to the user's local Illustrator — never log
    * it or put it in an error message.
    */

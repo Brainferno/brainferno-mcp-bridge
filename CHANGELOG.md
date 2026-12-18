@@ -12,6 +12,16 @@
   server. The same held on macOS 26 (2026-11-05), where the files built on the Mac installed
   by double-click. The releases do not ship these files yet.
 
+**Changed**
+
+- The Illustrator delegate tools (`ai_beta_*`), their unreachable error, the installer's key
+  prompt and the docs no longer say that Adobe's Illustrator MCP server needs Illustrator (Beta)
+  30.4 or later. Illustrator 31 (the 2027 release) ships it, switched on from its MCP & Tools
+  (beta) preferences, and the release app's key differs from the Beta's, so the error now says
+  so. The docs no longer name a fixed count of Adobe's tools: the set depends on the build and
+  its flags (one more on 31.0.1 than in the Beta sweep). The tool names keep their `ai_beta_`
+  prefix. `docs/spikes/16-adobe-2027-apps-review.md` records the review of the 2027 apps.
+
 **Fixed**
 
 - The packaging notes said that a `.ccx` needs Adobe's own signer and that this is why a

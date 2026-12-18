@@ -17,7 +17,7 @@ Read this first, then `docs/BUILD_PLAN.md` (Phase 6) and the live-run notes in `
   (+ `ps_batch_play`, unit-tested only since X-01 — see the next bullet),
   After Effects 34 (+ `ae_run_script`, live on After Effects 26.5 since AE-01 — see the AE-01
   bullet; + `ae_find_layers`, `ae_batch`, `ae_undo` and `ae_redo`, live since AE-03 — see the
-  AE-03 bullet), Premiere Pro 29, Illustrator 7 (+ Adobe's 46 via `ai_beta_call`),
+  AE-03 bullet), Premiere Pro 29, Illustrator 7 (+ Adobe's own via `ai_beta_call`; the count depends on the Illustrator build),
   Audition 12, Media Encoder 6, audio/ffmpeg 9, pipelines 4, jobs 4. (`tool-counts.test.ts`
   checks the "Expect N tools" line below and the README's per-app headers; it does not check
   this line, so update it by hand from the numbers the test reports.)
