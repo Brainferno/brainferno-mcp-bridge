@@ -410,3 +410,28 @@ describe("IllustratorDelegate: the port range, limits", () => {
     expect(status.url).toBe("http://localhost:18413/v1/mcp");
   });
 });
+
+describe("IllustratorDelegate: Illustrator closed while a connection is cached", () => {
+  // Adobe's server answers every request with `connection: close`, so a cached client opens a new
+  // TCP connection per call: a closed Illustrator shows up as ECONNREFUSED on a cached client too.
+  it("a refused connection on a cached client says nothing ran, not that the call may have run", async () => {
+    let first = true;
+    const factory = vi.fn(async () => fakeClient({ callTool: async () => { if (first) { first = false; throw refused(); } return { content: [] }; } }));
+    const delegate = new IllustratorDelegate({ url: "u", token: "k", clientFactory: factory });
+    expect(await kindOf(delegate.call("Export", undefined))).toBe("unreachable");
+    first = true;
+    const text = await message(delegate.call("Export", undefined));
+    expect(text).toMatch(/nothing ran/i);
+    expect(text).not.toMatch(/may have run|undo/i);
+    expect(factory).toHaveBeenCalledTimes(2);
+  });
+
+  it("status and listTools never say the call may have run, whatever dropped", async () => {
+    const reset = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }) });
+    const delegate = new IllustratorDelegate({ url: "u", token: "k", clientFactory: async () => fakeClient({ listTools: async () => { throw reset; } }) });
+    const status = await delegate.status();
+    expect(status.reason).toBe("unreachable");
+    expect(status.message).not.toMatch(/may have run|undo/i);
+    expect(await message(delegate.listTools())).not.toMatch(/may have run|undo/i);
+  });
+});

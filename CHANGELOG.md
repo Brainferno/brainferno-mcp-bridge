@@ -39,8 +39,10 @@
   widened. Unreachable, unauthorized and tool-missing were run live against Illustrator 31.0.1
   on macOS (2026-12-17), not-mcp against a local stand-in; the paused, rate-limit, timeout and
   port-scan paths are tested in code only. A JSON-RPC error from a live connection keeps it; a
-  transport failure, or any HTTP-level error on a live connection, drops it, and a connection
-  that drops during a call says the call may have run.
+  transport failure, or any HTTP-level error on a live connection, drops it. A connection that
+  drops during a tool call says the call may have run; a refused connection (Illustrator closed
+  under a cached connection, the usual case since Adobe's server closes the TCP connection after
+  every answer) and any failure of `ai_beta_status` or `ai_beta_list_tools` say nothing ran.
 
 **Fixed**
 

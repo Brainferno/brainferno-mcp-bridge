@@ -85,8 +85,11 @@ Every failure says what happened and what to do next, and `ai_beta_status` repor
 | `rate-limited` | The per-tool rate limit; the message carries the server's `Retry-After`. | Wait that long and call again. |
 | `timeout` | The call timed out and **may have run** (each call is one undo entry). | Check the document; call again only if the change is missing. |
 
-"Nothing ran" in a message means the call never reached Illustrator; a connection that drops
-during a call says instead that the call may have run. A JSON-RPC error from a live connection
+"Nothing ran" in a message means the call never reached Illustrator. Only a connection that drops
+in the middle of a tool call (a reset, a hang-up) says instead that the call may have run: a
+refused connection says nothing ran even on a cached connection, since Adobe's server closes the
+TCP connection after every answer and a closed Illustrator shows up as a refusal, and a failed
+`ai_beta_status` or `ai_beta_list_tools` never says it, since those change nothing. A JSON-RPC error from a live connection
 keeps it; a transport failure, or any HTTP-level error on a live connection, drops it, and the
 next call reconnects. (Seen live on 31.0.1: the server accepts any `Mcp-Session-Id`, so a
 restarted Illustrator does not wedge a kept connection; the client still drops on any HTTP error.)
@@ -143,5 +146,7 @@ whichever app holds the key you pasted.
   scan for a URL set by hand), an unknown tool (`tool-missing`), and the key-free probe against
   the live server (a JSON-RPC 401 asking for a bearer token); `not-mcp` against a local stand-in
   that answers HTML, not against Illustrator. A modal dialog open in Illustrator came back as an
-  `isError` result, passed through. Not run live: paused, rate limit, timeout, a connection that
-  drops mid-call, the port scan finding a server. Details: spike 16, section 8, item 1.
+  `isError` result, passed through. A real MCP stand-in (the SDK's server) stopped between two
+  calls on one cached connection read as "not answering … Nothing ran". Not run live: paused,
+  rate limit, timeout, a connection that drops mid-call, the port scan finding a server. Details:
+  spike 16, section 8, item 1.

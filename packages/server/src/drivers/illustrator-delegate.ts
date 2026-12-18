@@ -120,12 +120,16 @@ export const INCREMENTAL_DISCOVERY_NOTE =
   "the two tools' own input schemas, from ai_beta_list_tools, say how. Not seen live: every Illustrator build checked so far listed the flat set.";
 
 const CONNECT_CODES = /^(ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|EPIPE|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|UND_ERR_HEADERS_TIMEOUT)$/;
+/** Codes that mean no connection was made at all, so nothing reached the server, in either phase. */
+const REFUSED_CODES = /^(ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT)$/;
 const CONNECT_TEXT = /fetch failed|socket hang up|aborted|connection closed|network error|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH/i;
 
 export interface DelegateFailure {
   kind: DelegateErrorKind;
   /** A short, redacted detail for the "other" and "not-mcp" kinds. */
   detail?: string;
+  /** For "unreachable": no connection was made at all, so nothing reached the server. */
+  refused?: boolean;
 }
 
 /** A short, one-line, redacted excerpt of text a server returned. */
@@ -172,21 +176,28 @@ export function classifyDelegateError(error: unknown): DelegateFailure {
     if (/unauthori[sz]ed|bearer token/i.test(text)) return { kind: "unauthorized" };
     return { kind: "other", detail: short(text) };
   }
-  for (const e of causes(error)) {
+  // Codes on any cause first (the outer error of a Node fetch failure says only "fetch failed"), then text.
+  const chain = [...causes(error)];
+  for (const e of chain) {
     const code = (e as { code?: unknown }).code;
-    if (typeof code === "string" && CONNECT_CODES.test(code)) return { kind: "unreachable" };
+    if (typeof code === "string" && CONNECT_CODES.test(code)) return { kind: "unreachable", refused: REFUSED_CODES.test(code) };
+  }
+  for (const e of chain) {
     const name = (e as { name?: unknown }).name;
     if (name === "AbortError" || name === "TimeoutError") return { kind: "unreachable" };
     const message = (e as { message?: unknown }).message;
-    if (typeof message === "string" && CONNECT_TEXT.test(message)) return { kind: "unreachable" };
+    if (typeof message === "string" && CONNECT_TEXT.test(message)) return { kind: "unreachable", refused: /ECONNREFUSED|EHOSTUNREACH/i.test(message) };
   }
   return { kind: "other", detail: short(error instanceof Error ? error.message : String(error)) };
 }
 
 interface MessageContext {
   url: string;
-  /** "connect": the call never reached Illustrator; "call": a live connection failed, so it may have. */
-  phase?: "connect" | "call";
+  /**
+   * "connect": the call never reached Illustrator; "call": a tool call on a live connection failed, so
+   * it may have run; "read": a read (status, tools/list) on a live connection failed, which changed nothing.
+   */
+  phase?: "connect" | "call" | "read";
   tool?: string;
   detail?: string;
   retryAfterSeconds?: number;
@@ -206,7 +217,7 @@ export function delegateErrorMessage(kind: DelegateErrorKind, ctx: MessageContex
           "If Illustrator was closed, open it again; the next call reconnects."
         );
       const scanned =
-        ctx.probedPorts !== undefined && ctx.probedPorts.length > 0
+        ctx.phase !== "read" && ctx.probedPorts !== undefined && ctx.probedPorts.length > 0
           ? ` No server answered on ports ${ctx.probedPorts[0]} to ${ctx.probedPorts[ctx.probedPorts.length - 1]} either.`
           : "";
       return (
@@ -383,6 +394,9 @@ export class IllustratorDelegate {
   private fail(failure: DelegateFailure, ctx: Omit<MessageContext, "detail">, httpLevel = false): DelegateError {
     const transport = TRANSPORT_KINDS.has(failure.kind);
     if (transport || httpLevel) this.reset(failure.kind === "unreachable");
+    // Adobe's server answers with `connection: close`, so a cached client opens a new TCP connection per
+    // request: a closed Illustrator shows up as a refused connection on a live client too, and nothing ran.
+    if (ctx.phase === "call" && failure.refused) ctx = { ...ctx, phase: "connect" };
     log.warn(`illustrator delegate: ${failure.kind} (${ctx.phase ?? "connect"})`);
     const retryAfter = failure.kind === "rate-limited" ? this.lastRetryAfter : undefined;
     if (failure.kind === "rate-limited") this.lastRetryAfter = undefined;
@@ -390,7 +404,7 @@ export class IllustratorDelegate {
       ...ctx,
       detail: failure.detail,
       retryAfterSeconds: retryAfter,
-      probedPorts: failure.kind === "unreachable" && ctx.phase !== "call" ? this.probedPorts : undefined,
+      probedPorts: failure.kind === "unreachable" && (ctx.phase ?? "connect") === "connect" ? this.probedPorts : undefined,
     });
     return transport ? new DelegateUnavailableError(failure.kind, message) : new DelegateError(failure.kind, message);
   }
@@ -404,9 +418,9 @@ export class IllustratorDelegate {
   }
 
   /** A failure from a live connection (the connect phase already threw a DelegateError). */
-  private rethrow(error: unknown, tool?: string): never {
+  private rethrow(error: unknown, phase: "call" | "read", tool?: string): never {
     if (error instanceof DelegateError) throw error;
-    throw this.fail(classifyDelegateError(error), { url: this.url, phase: "call", tool }, error instanceof StreamableHTTPError);
+    throw this.fail(classifyDelegateError(error), { url: this.url, phase, tool }, error instanceof StreamableHTTPError);
   }
 
   /** Reachability probe — never throws; safe as the agent's first diagnostic. */
@@ -426,7 +440,7 @@ export class IllustratorDelegate {
       };
     } catch (error) {
       const failure =
-        error instanceof DelegateError ? error : this.fail(classifyDelegateError(error), { url: this.url, phase: "call" }, error instanceof StreamableHTTPError);
+        error instanceof DelegateError ? error : this.fail(classifyDelegateError(error), { url: this.url, phase: "read" }, error instanceof StreamableHTTPError);
       return {
         available: false,
         url: this.url,
@@ -444,7 +458,7 @@ export class IllustratorDelegate {
       const { tools } = await client.listTools();
       return tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
     } catch (error) {
-      return this.rethrow(error);
+      return this.rethrow(error, "read");
     }
   }
 
@@ -454,7 +468,7 @@ export class IllustratorDelegate {
       const client = await this.connect();
       return await client.callTool({ name, arguments: args ?? {} });
     } catch (error) {
-      return this.rethrow(error, name);
+      return this.rethrow(error, "call", name);
     }
   }
 

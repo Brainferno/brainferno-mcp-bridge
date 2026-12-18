@@ -340,8 +340,11 @@ Code and docs, roughly in value order:
    not an error but an `isError` result ("A modal dialog is open in Illustrator…"), passed through.
    The server accepts any `Mcp-Session-Id` (a made-up one was echoed back and served), so a kept
    connection does not wedge after an Illustrator restart; the driver still drops the connection
-   on any HTTP-level error from a live connection and keeps it on a JSON-RPC error, and a drop
-   mid-call reads as "may have run". `not-mcp` ran through the driver against a local stand-in
+   on any HTTP-level error from a live connection and keeps it on a JSON-RPC error. Every answer
+   carries `connection: close`, so a cached client opens a new TCP connection per request and a
+   closed Illustrator reads as `ECONNREFUSED` on a cached client too; that reads as "not
+   answering … Nothing ran" (checked against an SDK stand-in stopped between two calls), and only a
+   reset or hang-up in the middle of a tool call reads as "may have run". `not-mcp` ran through the driver against a local stand-in
    only. Not seen live: the rate limit (every burst call hit the open dialog first), the paused
    error, a timeout, a drop mid-call, and a port other than 18412. Incremental discovery (`GetDomainTools`) is not expanded:
    `ai_beta_status` flags it and says to drive `GetDomainTools` and `ExecuteTool` through

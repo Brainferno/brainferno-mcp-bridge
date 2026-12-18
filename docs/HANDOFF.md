@@ -204,7 +204,9 @@ Read this first, then `docs/BUILD_PLAN.md` (Phase 6) and the live-run notes in `
   server's `Retry-After`), timeout (may have run). `ai_beta_status` reports the kind as `reason`
   and flags incremental discovery. On the default URL a closed 18412 starts a key-free probe of the
   next four ports (also when something that is not MCP holds 18412). A JSON-RPC error from a live
-  connection keeps it; any HTTP-level error drops it; a drop mid-call reads as "may have run".
+  connection keeps it; any HTTP-level error drops it; a refused connection reads as "nothing ran"
+  in every phase (Adobe's server closes the TCP connection after each answer), and only a drop in
+  the middle of a tool call reads as "may have run".
   **Run live on Illustrator 31.0.1 (macOS, 2026-12-17):** real key, wrong key, closed port,
   unknown tool, the key-free probe; `not-mcp` against a local stand-in. **Unit-tested only:**
   paused, rate limit, timeout, a drop mid-call, the port scan finding a server, incremental
