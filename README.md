@@ -154,12 +154,8 @@ Illustrator's has shipped (Illustrator 31) and the bridge already passes it thro
 For Photoshop, After Effects and Premiere Pro the same pass-through is **coming soon**: once
 Adobe has each server implemented and in beta, we will start to implement it here. The same
 rule covers UXP for Illustrator (Adobe has announced a public beta for spring 2027) and
-anything else Adobe announces for an upcoming beta. Nothing in the bridge builds on a
-prerelease switch before that. The in-app AI assistants (After Effects 27, Premiere Pro 27,
-Photoshop (Beta)) take no outside MCP servers today, so the bridge cannot be registered
-inside them; if Adobe opens them up in a beta, the same rule applies. Until then, the panels
-and lanes above are the way in. The review behind this is
-`docs/spikes/16-adobe-2027-apps-review.md`.
+anything else Adobe announces for an upcoming beta. Until then, the panels and lanes above
+are the way in. The review behind this is `docs/spikes/16-adobe-2027-apps-review.md`.
 
 The full tool table is in [Tool reference](#tool-reference).
 
@@ -700,8 +696,7 @@ docs/                build plan, protocol, live-run notes (spikes/), Audition AP
   (AE-03) are verified live on After Effects 26.5 on Windows (same spike), not yet on macOS.
 - **Coming soon** (announced by Adobe, not yet in beta): pass-through lanes for Adobe's own
   MCP servers in Photoshop, After Effects and Premiere Pro, and UXP for Illustrator. The rule:
-  once Adobe has a feature implemented and in beta, we start to implement it here; nothing is
-  built on prerelease switches before that. See
+  once Adobe has a feature implemented and in beta, we start to implement it here. See
   [Coming soon](#coming-soon-adobes-own-mcp-servers-in-photoshop-after-effects-and-premiere-pro).
 - Roadmap: `docs/BUILD_PLAN.md` (Phase 6).
 

@@ -167,7 +167,7 @@ Lazy connect (Illustrator opens/closes independently), cache the client, reset o
 
 ### Coming soon — Adobe's announced betas (owner rule, 2026-12-17)
 
-A feature Adobe has announced for an upcoming beta is listed as "coming soon" in the README and the docs; work on it starts once Adobe has it implemented and in beta, and nothing is built against prerelease switches before that. On the list today: pass-through lanes for Adobe's own MCP servers in Photoshop, After Effects and Premiere Pro (announced 2026-11-10 as a private beta for early 2027; Illustrator's has shipped and is the delegate lane above), and UXP for Illustrator (public beta announced for spring 2027). The review and the deferred items: `docs/spikes/16-adobe-2027-apps-review.md`, section 8.
+A feature Adobe has announced for an upcoming beta is listed as "coming soon" in the README and the docs; work on it starts once Adobe has it implemented and in beta (our reading: no lane is built against prerelease switches before then). On the list today: pass-through lanes for Adobe's own MCP servers in Photoshop, After Effects and Premiere Pro (announced 2026-11-10 as a private beta for early 2027; Illustrator's has shipped and is the delegate lane above), and UXP for Illustrator (public beta announced for spring 2027). The review and the deferred items: `docs/spikes/16-adobe-2027-apps-review.md`, section 8.
 
 ## What existing code survives
 - **Survive as-is** (→ `packages/server`): `src/index.ts`, `src/logging.ts`, `src/tools/result.ts` (gains `imageResult()` + `AppDisconnectedError` handling).

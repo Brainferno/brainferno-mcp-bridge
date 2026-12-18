@@ -30,8 +30,10 @@ point is instruction-only "skills" (a `SKILL.md` per folder).
 
 **Owner decision 2026-12-17.** Anything Adobe has announced for an upcoming beta is listed as
 "coming soon" in the README and the docs, and work on it starts once Adobe has it implemented
-and in beta. Nothing is built against the prerelease switches of sections 5 and 6 before that.
-Items 4 and 5 of section 8 are deferred under that rule.
+and in beta. Our reading of that: the lanes of section 8, items 4 and 5, wait for Adobe's beta
+rather than being built against the switches of sections 5 and 6; the look-only checks in those
+items (does the pane list the switch?) stay, since they are how anyone learns that a feature
+has reached beta.
 
 What matters for the bridge, in order:
 
@@ -364,16 +366,15 @@ Code and docs, roughly in value order:
    "superseded by spike 16" note; README's "Adobe's 46 Illustrator tools" becomes "Adobe's
    Illustrator tools (count depends on the build and its flags)". **Done 2026-12-17** except the
    HANDOFF table, which waits for the verification list of section 9.
-4. **Photoshop delegate lane (after a user check). Deferred 2026-12-17 until Adobe's beta:** listed
-   as coming soon in the README; the check below and the lane start once Adobe has the server in
-   beta. Check whether Photoshop's Technology Previews
+4. **Photoshop delegate lane (after a user check). The lane is deferred 2026-12-17 until Adobe's
+   beta** (listed as coming soon in the README); the look-only check stays. Check whether Photoshop's Technology Previews
    pane lists "MCP Server" (the string sits under a private prerelease key, so it may not be
    offered). If it is, turn it on, confirm `POST 127.0.0.1:9779/photoshop/mcp` answers
    `initialize`, read `tools/list`, and record the real tool groups. Then a `ps_adobe_*` lane
    modeled on the Illustrator delegate, local sessions only, with the generative groups documented
    as credit-spending and consent-prompting.
-5. **After Effects and Premiere (after a user check). Deferred 2026-12-17 until Adobe's beta,** as
-   item 4. Check whether the Beta Features panes list
+5. **After Effects and Premiere (after a user check). The lane is deferred 2026-12-17 until Adobe's
+   beta,** as item 4; the look-only check stays. Check whether the Beta Features panes list
    "MCP Server" / "Enable Premiere MCPServer". If so, turn them on and look for where the URL and
    token surface (a header indicator exists in Premiere). If a token is reachable, the same
    delegate pattern applies; if not, record that and revisit when Adobe's early-2027 private beta opens. A cheap
