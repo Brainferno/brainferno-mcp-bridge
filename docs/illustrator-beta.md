@@ -10,8 +10,8 @@ depends on the build and on Adobe's feature flags: the live check on 31.0.1
 2026-12-15) found the Beta's tools plus one, `FindObjects`. It can create documents, artboards,
 layers, and groups; move, scale, rotate, and restyle objects; replace text and fonts; export; and
 capture previews. It **cannot draw new shapes, paths, or text**, **cannot save a `.ai`**, and has
-no run-script escape hatch (drawing and text tools exist in the build behind a flag Adobe has not
-turned on for external clients). It runs only while Illustrator is open with the server enabled.
+no run-script escape hatch (drawing and text tools exist in the build, but 31.0.1 did not expose
+them to external clients). It runs only while Illustrator is open with the server enabled.
 
 That is exactly complementary to `brainferno-mcp-bridge`'s own Illustrator lane (the `ai_*` tools, which
 drive ExtendScript to **draw new art and save** the full DOM). So the two compose: our tools draw and
