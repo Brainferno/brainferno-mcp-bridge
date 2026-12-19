@@ -33,5 +33,12 @@ Code windows): no `bridge.json` at all, so a reloaded panel found nothing.
   on a temp path, 2026-12-17): the second deferred and took over about 3 s after it started, both
   then ran 20 s side by side with one owner and one takeover, a 0.8 s transient left the file
   alone, the newer server's clean exit removed only its own entry, and the older one healed the
-  file within 5 s. A check against the real config and the running Claude Code windows needs the
-  operator's hands (a server restart).
+  file within 5 s.
+- **Checked against the real config (macOS, 2026-12-18, merged build `f60bc0f`).** With six other
+  windows' servers running on the old code and no `bridge.json` at all, the operator killed this
+  window's server and reconnected: the new server claimed the file at once (its own pid, port
+  7897, mode 600). Then `claude mcp get brainferno-adobe-bridge` (0.8 s) and `claude mcp list`
+  (13 to 17 s), each reporting "Connected", were run under a 20 ms watch of the file, twice: not
+  one change in about 1,700 polls, so the transient saw a live owner inside its 3 s grace and left
+  the file alone. The owner's port accepted a TCP connection throughout. Windows has the unit
+  tests only.

@@ -220,8 +220,10 @@ Read this first, then `docs/BUILD_PLAN.md` (Phase 6) and the live-run notes in `
   refusing), leaves a live owner's for 3 s and then takes it over once (a hub that has held the
   file never takes it from another live server), and rewrites its own when it vanished
   (`checkHandshake` in `bridge/socket.ts`, helpers in `bridge/handshake.ts`). **Checked
-  with two real servers on a scratch HOME (macOS, 2026-12-17);** not yet against the real config
-  and running windows, which needs a server restart. `docs/quirks/handshake-file.md`.
+  with two real servers on a scratch HOME (macOS, 2026-12-17) and against the real config
+  (macOS, 2026-12-18):** after a server restart the file was claimed at once and did not change
+  during `claude mcp get` and `claude mcp list`, watched at 20 ms, twice, with six other windows'
+  servers running. Windows: unit tests only. `docs/quirks/handshake-file.md`.
 
 ## Working routine that saved the most time
 
