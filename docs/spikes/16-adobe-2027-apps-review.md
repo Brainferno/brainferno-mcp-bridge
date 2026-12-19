@@ -1,6 +1,7 @@
 # Spike 16: the Adobe 2027 apps, their built-in MCP servers and AI assistants
 
-Review date: 2026-12-14, on the Mac (macOS 26, Apple silicon). Apps installed: Photoshop 28.0.1,
+Review date: 2026-12-14, on the Mac (macOS 26, Apple silicon). Apps installed: Photoshop 28.0.1 (28.1.0
+since 2026-12-18, section 5a),
 After Effects 27.0.1, Premiere Pro 27.0.1, Illustrator 31.0.1 (bundle id `com.adobe.illustrator`;
 no Beta app installed any more), Audition 27.0.1, Media Encoder 27.0.1 (2026 still installed too).
 
@@ -41,7 +42,8 @@ What matters for the bridge, in order:
    points at the deleted `/Volumes/Files` clone (After Effects and Audition show `connected: false`),
    the Illustrator lane is pinned to `com.adobe.illustratorBeta` which no longer exists, and the
    delegate key is the Beta's (Illustrator 2027 answers 401). Section 3.
-2. **Photoshop 28 and Premiere 27 work unchanged** through the UXP panels. Section 2.
+2. **Photoshop 28 and Premiere 27 work unchanged** through the UXP panels. Section 2. Photoshop
+   28.1.0 re-checked live on 2026-12-18, nothing to change (section 5a).
 3. **Illustrator's server is now the shipping one**, with a manifest of 93 tools of which 44 are
    always visible to external clients and 19 drawing/text tools sit behind a flag. Section 4.
 4. **Photoshop has a native server too** (`http://127.0.0.1:9779/photoshop/mcp`, behind a
@@ -60,6 +62,7 @@ re-linked panel).
 | App | Panel / lane | Result on 2026-12-14 | After the fixes, 2026-12-15 |
 | --- | --- | --- | --- |
 | Photoshop 28.0.1 | UXP panel 0.3.4 | connected, host `28.0.1`; `ps_list_documents` fine; `ps_batch_play` supported by the panel | unchanged, panel 0.3.4 |
+| Photoshop 28.1.0 (updated 2026-12-18) | UXP panel 0.3.4 | not installed yet | **2026-12-18:** the installed panel connected by itself, host `28.1.0`; `ps_create_document`, `ps_create_layer`, `ps_fill`, `ps_list_layers`, a `ps_batch_play` read and a close, `ps_export` (PNG, right size), `ps_place_image` (smart object, centered) all fine (section 5a) |
 | Premiere Pro 27.0.1 | UXP panel 0.3.4 | connected, host `27.0.1`; `pp_list_export_presets` (finds the 2027 Media Encoder presets), `pp_list_effects`, `pp_list_transitions` fine; `pp_project_info` gives the right "no project open" error | unchanged, panel 0.3.4 |
 | After Effects 27.0.1 | CEP panel | not connected: the extension folder is a dangling symlink (section 3) | connected, panel 0.3.4, host `27.0.1x10`; `ae_project_info` fine; `cc_eval_script` and `ae_run_script` supported |
 | Audition 27.0.1 | CEP panel | not connected: same symlink | connected, panel 0.3.4, host `27.0.1`; `au_app_state` fine |
@@ -212,6 +215,45 @@ give up (Dec 1, bug logged by Adobe Dec 10). Neither affects our POST-only deleg
   ActionDescriptor blob (`Required/skills/AgentSkills.skl`); no user skills folder documented.
 - Known 28.x items that could matter later: Windows COM automation of Photoshop (Beta) 28.0 fails
   with 0x80080005 for a third-party project [unconfirmed]; not our lane.
+
+### 5a. Photoshop 28.1.0 (installed 2026-12-18): our lane unchanged, the server grows a token check
+
+- [live] The installed 0.3.4 panel connected by itself after the update (`cc_get_capabilities`:
+  panel `0.3.4`, host `28.1.0`). A scratch document went through `ps_create_document`,
+  `ps_create_layer`, `ps_fill`, `ps_list_layers`, a `ps_batch_play` read (gate on) and a
+  `ps_batch_play` close without saving, `ps_export` (PNG, 320 by 200 as asked) and `ps_place_image`
+  (a smart object, centered). That completes the Photoshop part of section 9. Photoshop listened on
+  no TCP port and 9779 refused, so the Technology Preview is still off here.
+- [adobe] The 28.1 announcement (community post, 2026-12-16) names a Preferences switch that turns
+  generative AI features off, HSL sliders and hex paste in the Color panel, and three fixes; the
+  switch leaves third-party plugins' features alone, and none of our Photoshop tools is generative.
+  The helpx release-notes pages refused the fetch (403), so the full fix list and the known issues
+  were not read. The Photoshop API changelog on the developer site has no 28.x entry (newest 27.4)
+  and nothing in it asks a shipping UXP plugin to change; our manifest's `minVersion` 26.0.0 covers
+  the host.
+- [bundle] The server shell of section 5 is still there (`PhotoshopMCP/1.0`, `/photoshop/mcp`,
+  protocol versions through `2026-07-28`, the `AgentApiMcpServer` flag and the read-resource
+  flag), and three things are new since 28.0.1:
+  - a bearer check: an `invalid_token` error body, "A valid Bearer token is required", beside the
+    `Unsupported MCP-Protocol-Version` one. Section 5 found no token check in 28.0.1. A future
+    pass-through lane will need a key, as the Illustrator lane does;
+  - a preferences pane: an Internal-key flag "shows MCP server settings in Plugins preferences
+    without enabling the server", with the pane text "Point your agent at
+    http://localhost:^0/photoshop/mcp", so the port is a setting. The server switch itself is still
+    under the Prerelease key, so nothing a user can turn on (the coming-soon rule holds);
+  - Agent API plumbing: 150 `$$$/AgentAPI/Command/*` names (layer, adjustment, artboard and text
+    operations, each with an undo label), a consent alert "^0 assistant uses generative credits",
+    resources for a layer's `adjustment`, `effects`, `shape` and `text` beside the section 5 ones,
+    and an "Agent API Runner" test plugin reached by an `adbps://` deep link behind another
+    Internal flag.
+- [bundle, open] A plain string search of the 28.1 binary no longer finds the `ps_layer`,
+  `ps_color_adjustment`, `ps_filter`, `ps_history`, `ps_layer_style`, `ps_selection` and `ps_shape`
+  groups that section 5 listed; `ps_application`, `ps_document`, `ps_text`, `ps_export`,
+  `ps_artboard` and `ps_generative` are still named, and the server's prompt text still describes
+  layer and selection actions (`set_clipping`, `select_by_prompt`, `select_layer_opaque_pixels`).
+  The 28.0.1 binary is gone, so this is not a like-for-like comparison: the schemas may be stored
+  differently, not removed. Only `tools/list` from a running server settles it, which waits for
+  Adobe's beta.
 
 ## 6. After Effects 27 and Premiere Pro 27: one MCP core, a Beta Feature each
 
@@ -444,7 +486,8 @@ After the machine fixes, the live checks the 2027 update deserves, in the HANDOF
   live run only showed that a retry works, not how long a cold launch takes). Checked live against
   the real 2027 console with a wrong port and a 60 s wait: the log named the renderer pid it
   stopped, and no Media Encoder process or 8080 listener was left. `ame_encode` not run.
-- Photoshop 28.0.1: `ps_batch_play` (gate on), `ps_export`, `ps_place_image`.
+- Photoshop: `ps_batch_play` (gate on), `ps_export`, `ps_place_image`. **Done 2026-12-18 on
+  28.1.0** (section 5a), with a create, layer, fill, list and close around them.
 - Illustrator 31.0.1: `ai_create_document`, `ai_create_shape`, `ai_export_artboard` by bundle id
   (not run; `ai_list_documents` answered with no document open). **Done 2026-12-15:**
   `ai_beta_status` with the new key (`available: true`, 47 tools), `ai_beta_list_tools` (flat list,
