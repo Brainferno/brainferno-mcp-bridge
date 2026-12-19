@@ -26,7 +26,8 @@ the way. Every action is one undo step in the app, so you can always step back.
   for other computers on your network (token-protected).
 
 > Status: the typed tools are verified live on Windows and macOS, the two platforms Adobe ships
-> Creative Cloud for (Adobe 2026 apps). `ae_run_script`, `ae_find_layers`, `ae_batch`, `ae_undo`,
+> Creative Cloud for (Adobe 2026 apps; on macOS also the 2027 apps, with the Photoshop lane
+> verified end to end on Photoshop 28.1). `ae_run_script`, `ae_find_layers`, `ae_batch`, `ae_undo`,
 > `ae_redo` and After Effects names in place of ids are verified live on Windows (After Effects
 > 26.5), not yet on macOS. The npm badge above is the current version. See [Status](#status).
 
@@ -678,7 +679,8 @@ docs/                build plan, protocol, live-run notes (spikes/), Audition AP
 
 ## Status
 
-- **Working, verified live on Windows and macOS (Adobe 2026 apps)**: all six application
+- **Working, verified live on Windows and macOS (Adobe 2026 apps; the 2027 apps on macOS, Photoshop
+  28.1 included — `docs/spikes/16`)**: all six application
   lanes and their v1 tool sets, the ffmpeg lane, the job registry, the four pipelines, remote
   mode, and the installer. Write-ups with the quirks found: `docs/spikes/05`–`14` (`13` is the
   macOS run: aerender path, Media Encoder's config file and renderer; `14` is the release

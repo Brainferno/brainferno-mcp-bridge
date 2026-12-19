@@ -189,6 +189,14 @@ Read this first, then `docs/BUILD_PLAN.md` (Phase 6) and the live-run notes in `
   (`Folder.appPackage` is the `.app` itself on macOS) and Media Encoder (nested console bundle,
   the ini must exist in the outer bundle's `Contents/Resources`, the renderer must be tracked
   and SIGKILLed on stop). Details and the reasoning: `docs/spikes/13-macos-live.md`.
+- **The Mac runs the Adobe 2027 apps (since 2026-12-15).** Photoshop 28.1.0 (updated 2026-12-18),
+  Premiere Pro 27.0.1, After Effects 27.0.1, Audition 27.0.1, Illustrator 31.0.1 and Media Encoder
+  2027. Verified live there: the Photoshop lane end to end on 28.1.0 (panel 0.3.4 connects by
+  itself; create, layer, fill, list, `ps_batch_play`, `ps_export`, `ps_place_image`), the Premiere
+  Pro, After Effects and Audition panels connected with their first read tools, the Illustrator
+  os-script lane and delegate, and the Media Encoder console start. Not yet run on the 2027 apps:
+  the rest of spike 16, section 9 (`docs/spikes/16-adobe-2027-apps-review.md`). The Windows machine
+  is still on the 2026 apps.
 - **Adobe's announced betas (owner rule, 2026-12-17).** A feature Adobe has announced for an
   upcoming beta is listed as "coming soon" in the README and the docs, and work on it starts
   once Adobe has it implemented and in beta. Our reading of that rule, not the owner's words:
