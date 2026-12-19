@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.3.5 — 2026-12-18
+
+Fixes from the first weeks on the Adobe 2027 apps: the installer (Claude Code registration, stale panel copy, Media Encoder ini per year, shared mode kept on a re-run), the Media Encoder driver (renderer stopped after a timed-out start), the Illustrator delegate (errors that say what to do, the port range after 18412, release-app wording) and the handshake file (kept when `claude mcp get` or `claude mcp list` runs beside a live server); `npm run package` builds `.ccx` files.
 
 **Added**
 
@@ -57,7 +59,8 @@
   file never takes it from another live one), and writes its entry again when the file vanished
   under it, checking every 5 s. With several windows open, a panel that reconnects within 5 s of
   a server's exit joins the other window's server. Checked with two real servers on a scratch
-  HOME; `docs/quirks/handshake-file.md`.
+  HOME and against the real config with six other windows' servers running (macOS, 2026-12-18);
+  `docs/quirks/handshake-file.md`.
 
 - The packaging notes said that a `.ccx` needs Adobe's own signer and that this is why a
   hand-made zip was refused (status -267). That was wrong: a `.ccx` has no signature. The
